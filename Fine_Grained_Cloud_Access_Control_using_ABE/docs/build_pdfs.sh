@@ -29,14 +29,19 @@ build() {  # build <input.md> <output.pdf> <title>
   # pandoc adds the title block; drop it, the first Markdown heading is the title
   sed -i 's#<header id="title-block-header">.*</header>##' "$TMP/doc.html" || true
   echo "building $2 ... (about 10-30 seconds, please wait and do not press Ctrl+C)"
-  # own temporary profile: cannot clash with a Chrome window that is already open
-  if timeout 180 google-chrome --headless=new --no-sandbox --disable-gpu --no-pdf-header-footer \
-      --user-data-dir="$TMP/chrome-profile" --print-to-pdf="$TMP/out.pdf" "file://$TMP/doc.html" \
-      >/dev/null 2>&1 && [ -s "$TMP/out.pdf" ]; then
-    mv "$TMP/out.pdf" "$2"; echo "built $2 ($(du -h "$2" | cut -f1))"
-  else
-    echo "FAILED to build $2 (the old file, if any, is unchanged)"; return 1
-  fi
+  # Try the new headless mode first, then the old one. Extra flags avoid crashes on some Linux
+  # setups (small /dev/shm, crash reporter). Own temporary profile: no clash with open Chrome.
+  for mode in "--headless=new" "--headless"; do
+    rm -f "$TMP/out.pdf"
+    if timeout 180 google-chrome "$mode" --no-sandbox --disable-gpu --disable-dev-shm-usage \
+        --disable-software-rasterizer --disable-breakpad --disable-crash-reporter \
+        --no-pdf-header-footer --user-data-dir="$TMP/chrome-profile" \
+        --print-to-pdf="$TMP/out.pdf" "file://$TMP/doc.html" >/dev/null 2>&1 \
+        && [ -s "$TMP/out.pdf" ]; then
+      mv "$TMP/out.pdf" "$2"; echo "built $2 ($(du -h "$2" | cut -f1))"; return 0
+    fi
+  done
+  echo "FAILED to build $2 (the old file, if any, is unchanged)"; return 1
 }
 
 # 1. Interview notes: Part 9 (how to explain + Q&A), Part 10 (word list), resume lines
