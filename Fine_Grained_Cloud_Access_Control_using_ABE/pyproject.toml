@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ehcpabe"
+version = "1.0.0"
+description = "Fine-grained cloud access control with Extendable Hierarchical CP-ABE (EH-CP-ABE) on BLS12-381"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "py_arkworks_bls12381>=0.5",
+    "cryptography>=41",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "matplotlib>=3.7"]
+pyecc = ["py_ecc>=7"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+markers = ["slow: slow tests (pure-Python py_ecc backend)"]
+addopts = "-m 'not slow'"

@@ -1,0 +1,5 @@
+py_arkworks_bls12381>=0.5   # BLS12-381 pairings (Rust, fast)
+cryptography>=41            # AES-256-GCM + HKDF-SHA256
+pytest>=7                   # tests
+matplotlib>=3.7             # benchmark plots
+py_ecc>=7                   # optional pure-Python fallback backend
