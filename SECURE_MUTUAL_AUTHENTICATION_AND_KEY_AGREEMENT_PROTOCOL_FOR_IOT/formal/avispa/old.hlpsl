@@ -1,0 +1,92 @@
+%% ============================================================================
+%% OLD (ICMDS-style) scheme -- HLPSL model for AVISPA (OFMC / CL-AtSe)
+%%   O1 SN -> CH : join.SN.H(SN.Ksn)
+%%   O2 CH -> BS : CH.SN.H(SN.Ksn)
+%%   O3 BS -> CH : SN.{Ksc}_Kch.{Ksc.CH}_Ksn
+%%   O4 CH -> SN : CH.{Ksc.CH}_Ksn
+%% Expected verdict: UNSAFE (replay of the static token / of O4 breaks
+%% strong authentication).  Run:  avispa old.hlpsl --ofmc   (and --cl-atse)
+%% ============================================================================
+
+role sensor (SN, CH, BS : agent,
+             Ksn        : symmetric_key,
+             H          : hash_func,
+             SND, RCV   : channel(dy))
+played_by SN
+def=
+  local State : nat,
+        Ksc   : symmetric_key
+  init  State := 0
+  transition
+  1. State = 0 /\ RCV(start) =|>
+     State' := 2 /\ SND(join.SN.H(SN.Ksn))
+                 /\ witness(SN, BS, bs_sn_token, H(SN.Ksn))
+  2. State = 2 /\ RCV(CH.{Ksc'.CH}_Ksn) =|>
+     State' := 4 /\ request(SN, BS, sn_bs_ksc, Ksc')
+end role
+
+role clusterhead (SN, CH, BS : agent,
+                  Kch        : symmetric_key,
+                  H          : hash_func,
+                  SND, RCV   : channel(dy))
+played_by CH
+def=
+  local State : nat,
+        Tok, Blob : message,
+        Ksc   : symmetric_key
+  init  State := 1
+  transition
+  1. State = 1 /\ RCV(join.SN.Tok') =|>
+     State' := 3 /\ SND(CH.SN.Tok')
+  2. State = 3 /\ RCV(SN.{Ksc'}_Kch.Blob') =|>
+     State' := 5 /\ SND(CH.Blob')
+end role
+
+role basestation (SN, CH, BS : agent,
+                  Ksn, Kch   : symmetric_key,
+                  H          : hash_func,
+                  SND, RCV   : channel(dy))
+played_by BS
+def=
+  local State : nat,
+        Ksc   : symmetric_key
+  init  State := 1
+  transition
+  1. State = 1 /\ RCV(CH.SN.H(SN.Ksn)) =|>
+     State' := 3 /\ Ksc' := new()
+                 /\ SND(SN.{Ksc'}_Kch.{Ksc'.CH}_Ksn)
+                 /\ request(BS, SN, bs_sn_token, H(SN.Ksn))
+                 /\ witness(BS, SN, sn_bs_ksc, Ksc')
+                 /\ secret(Ksc', ksc, {SN, CH, BS})
+end role
+
+role session (SN, CH, BS : agent, Ksn, Kch : symmetric_key, H : hash_func)
+def=
+  local S1, R1, S2, R2, S3, R3 : channel(dy)
+  composition
+       sensor(SN, CH, BS, Ksn, H, S1, R1)
+    /\ clusterhead(SN, CH, BS, Kch, H, S2, R2)
+    /\ basestation(SN, CH, BS, Ksn, Kch, H, S3, R3)
+end role
+
+role environment()
+def=
+  const sn, ch, bs           : agent,
+        ksn, kch, ki         : symmetric_key,
+        h                    : hash_func,
+        join                 : text,
+        ksc, bs_sn_token, sn_bs_ksc : protocol_id
+  intruder_knowledge = {sn, ch, bs, h, join, ki}
+  composition
+       session(sn, ch, bs, ksn, kch, h)
+    /\ session(sn, ch, bs, ksn, kch, h)
+    /\ session(i,  ch, bs, ki,  kch, h)
+end role
+
+goal
+  secrecy_of ksc
+  authentication_on bs_sn_token   % BS authenticates SN  -> replay found
+  authentication_on sn_bs_ksc     % SN authenticates BS key -> replay of O4 found
+end goal
+
+environment()

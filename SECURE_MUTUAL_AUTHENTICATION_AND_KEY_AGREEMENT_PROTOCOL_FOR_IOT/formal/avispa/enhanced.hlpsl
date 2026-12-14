@@ -1,0 +1,132 @@
+%% ============================================================================
+%% ENHANCED (MAKA-style) scheme -- HLPSL model for AVISPA (OFMC / CL-AtSe)
+%% Timestamps are modelled as fresh nonces (standard AVISPA practice).
+%% Ephemeral ECC points r*G are modelled as exp(G, r).
+%%
+%%  M1 SN -> CH : SN.CH.T1.exp(G,Rsn).Mac1
+%%                Mac1 = H(RSsn.m1.SN.CH.T1.exp(G,Rsn))
+%%  M2 CH -> BS : CH.T2.exp(G,Rch).SN.CH.T1.Xsn.Mac1.H(RSch.m2.CH.T2.exp(G,Rch).SN.T1.Xsn.Mac1)
+%%  M3 BS -> CH : SN.CH.T3.AuthCH.AuthSN
+%%                AuthCH = H(RSch.m3ch.BS.CH.SN.Xsn.Xch.T2.T3)
+%%                AuthSN = H(RSsn.m3sn.BS.SN.CH.Xsn.Xch.T1.T3)
+%%  M4 CH -> SN : CH.SN.exp(G,Rch).T3.AuthSN.T4.H(SK.m4conf.CH.SN.T4)
+%%  M5 SN -> CH : SN.CH.T4.H(SK.m5conf.SN.CH.T4)
+%%  SK = H(exp(exp(G,Rch),Rsn).sktag.SN.CH.exp(G,Rsn).exp(G,Rch).T1.T3)
+%%
+%% Expected verdict: SAFE.  Run:  avispa enhanced.hlpsl --ofmc  (and --cl-atse)
+%% ============================================================================
+
+role sensor (SN, CH, BS : agent,
+             RSsn       : symmetric_key,
+             H          : hash_func,
+             G          : text,
+             SND, RCV   : channel(dy))
+played_by SN
+def=
+  local State          : nat,
+        T1, T3, T4, Rsn : text,
+        Rch, SK        : message
+  const m1, m3sn, m4conf, m5conf, sktag : text
+  init  State := 0
+  transition
+  1. State = 0 /\ RCV(start) =|>
+     State' := 2 /\ T1' := new() /\ Rsn' := new()
+                 /\ SND(SN.CH.T1'.exp(G,Rsn').H(RSsn.m1.SN.CH.T1'.exp(G,Rsn')))
+                 /\ witness(SN, BS, bs_sn_xsn, exp(G,Rsn'))
+                 /\ witness(SN, CH, ch_sn_xsn, exp(G,Rsn'))
+                 /\ secret(Rsn', rsn, {SN})
+  2. State = 2 /\ RCV(CH.SN.Rch'.T3'.H(RSsn.m3sn.BS.SN.CH.exp(G,Rsn).Rch'.T1.T3').T4'.
+                      H(H(exp(Rch',Rsn).sktag.SN.CH.exp(G,Rsn).Rch'.T1.T3').m4conf.CH.SN.T4')) =|>
+     State' := 4 /\ SK' := H(exp(Rch',Rsn).sktag.SN.CH.exp(G,Rsn).Rch'.T1.T3')
+                 /\ SND(SN.CH.T4'.H(SK'.m5conf.SN.CH.T4'))
+                 /\ request(SN, CH, sn_ch_xch, Rch')
+                 /\ secret(SK', sk, {SN, CH})
+end role
+
+role clusterhead (SN, CH, BS : agent,
+                  RSch       : symmetric_key,
+                  H          : hash_func,
+                  G          : text,
+                  SND, RCV   : channel(dy))
+played_by CH
+def=
+  local State               : nat,
+        T1, T2, T3, T4, Rch : text,
+        Xsn, Mac1, AuthSN, SK : message
+  const m2, m3ch, m4conf, m5conf, sktag : text
+  init  State := 1
+  transition
+  1. State = 1 /\ RCV(SN.CH.T1'.Xsn'.Mac1') =|>
+     State' := 3 /\ T2' := new() /\ Rch' := new()
+                 /\ SND(CH.T2'.exp(G,Rch').SN.CH.T1'.Xsn'.Mac1'.
+                        H(RSch.m2.CH.T2'.exp(G,Rch').SN.T1'.Xsn'.Mac1'))
+                 /\ witness(CH, BS, bs_ch_xch, exp(G,Rch'))
+                 /\ witness(CH, SN, sn_ch_xch, exp(G,Rch'))
+                 /\ secret(Rch', rch, {CH})
+  2. State = 3 /\ RCV(SN.CH.T3'.H(RSch.m3ch.BS.CH.SN.Xsn.exp(G,Rch).T2.T3').AuthSN') =|>
+     State' := 5 /\ T4' := new()
+                 /\ SK' := H(exp(Xsn,Rch).sktag.SN.CH.Xsn.exp(G,Rch).T1.T3')
+                 /\ SND(CH.SN.exp(G,Rch).T3'.AuthSN'.T4'.H(SK'.m4conf.CH.SN.T4'))
+                 /\ request(CH, SN, ch_sn_xsn, Xsn)
+                 /\ secret(SK', sk, {SN, CH})
+  3. State = 5 /\ RCV(SN.CH.T4.H(SK.m5conf.SN.CH.T4)) =|>
+     State' := 7
+end role
+
+role basestation (SN, CH, BS  : agent,
+                  RSsn, RSch  : symmetric_key,
+                  H           : hash_func,
+                  G           : text,
+                  SND, RCV    : channel(dy))
+played_by BS
+def=
+  local State          : nat,
+        T1, T2, T3     : text,
+        Xsn, Xch       : message
+  const m1, m2, m3ch, m3sn : text
+  init  State := 1
+  transition
+  1. State = 1 /\ RCV(CH.T2'.Xch'.SN.CH.T1'.Xsn'.H(RSsn.m1.SN.CH.T1'.Xsn').
+                      H(RSch.m2.CH.T2'.Xch'.SN.T1'.Xsn'.H(RSsn.m1.SN.CH.T1'.Xsn'))) =|>
+     State' := 3 /\ T3' := new()
+                 /\ SND(SN.CH.T3'.H(RSch.m3ch.BS.CH.SN.Xsn'.Xch'.T2'.T3').
+                        H(RSsn.m3sn.BS.SN.CH.Xsn'.Xch'.T1'.T3'))
+                 /\ request(BS, SN, bs_sn_xsn, Xsn')
+                 /\ request(BS, CH, bs_ch_xch, Xch')
+end role
+
+role session (SN, CH, BS : agent, RSsn, RSch : symmetric_key, H : hash_func, G : text)
+def=
+  local S1, R1, S2, R2, S3, R3 : channel(dy)
+  composition
+       sensor(SN, CH, BS, RSsn, H, G, S1, R1)
+    /\ clusterhead(SN, CH, BS, RSch, H, G, S2, R2)
+    /\ basestation(SN, CH, BS, RSsn, RSch, H, G, S3, R3)
+end role
+
+role environment()
+def=
+  const sn, ch, bs                       : agent,
+        rssn, rsch, rsi                  : symmetric_key,
+        h                                : hash_func,
+        g                                : text,
+        m1, m2, m3ch, m3sn, m4conf, m5conf, sktag : text,
+        sk, rsn, rch                     : protocol_id,
+        bs_sn_xsn, bs_ch_xch, sn_ch_xch, ch_sn_xsn : protocol_id
+  intruder_knowledge = {sn, ch, bs, h, g, m1, m2, m3ch, m3sn, m4conf, m5conf, sktag, rsi}
+  composition
+       session(sn, ch, bs, rssn, rsch, h, g)
+    /\ session(sn, ch, bs, rssn, rsch, h, g)     % two honest sessions: replay
+    /\ session(i,  ch, bs, rsi,  rsch, h, g)     % intruder as a registered sensor
+    /\ session(sn, i,  bs, rssn, rsi,  h, g)     % intruder as a registered cluster head
+end role
+
+goal
+  secrecy_of sk, rsn, rch
+  authentication_on bs_sn_xsn    % BS authenticates SN (and its point)
+  authentication_on bs_ch_xch    % BS authenticates CH (and its point)
+  authentication_on sn_ch_xch    % SN authenticates CH (via BS)
+  authentication_on ch_sn_xsn    % CH authenticates SN (via BS)
+end goal
+
+environment()
