@@ -12,6 +12,7 @@ machine learning, image processing and security.
 | [Haze Removal via Dark Channel Prior](DIP_HAZE_REMOVAL_DARK_CHANNEL_PRIOR/) | Classical single-image dehazing with three transmission-refinement methods, plus a temporally regularised video extension | Python, NumPy, SciPy, OpenCV |
 | [Parallel LLM Inference Pipeline](PARALLEL_LLM_INFERENCE_PIPELINE/) | GPT-2 split across two worker processes over gRPC, with concurrency, backpressure and crash recovery by replay (distributed systems) | Python, PyTorch, gRPC |
 | [Secure Mutual Authentication & Key Agreement for IoT](SECURE_MUTUAL_AUTHENTICATION_AND_KEY_AGREEMENT_PROTOCOL_FOR_IOT/) | Breaks a published IoT/WSN key-distribution scheme with 6 attacks, then builds an ECC-based mutual authentication and key agreement protocol that blocks all of them, verified with BAN logic and a Dolev-Yao checker | Python, cryptography (P-256 ECDH, HKDF, AES-GCM), AVISPA/HLPSL |
+| [Fine-Grained Cloud Access Control using ABE](Fine_Grained_Cloud_Access_Control_using_ABE/) | Extendable hierarchical CP-ABE (IEEE TIFS 2022) on BLS12-381: many hierarchical files in one ciphertext, policy extension without re-encrypting, 4.5x faster and 83% smaller than per-file BSW07, 85 tests incl. collusion and tampering | Python, bilinear pairings (BLS12-381), AES-GCM, HKDF |
 
 ---
 
