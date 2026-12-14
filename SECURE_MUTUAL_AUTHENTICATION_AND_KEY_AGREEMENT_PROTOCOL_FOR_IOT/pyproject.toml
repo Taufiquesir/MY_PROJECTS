@@ -1,0 +1,14 @@
+[project]
+name = "iotauth"
+version = "1.0.0"
+description = "Secure mutual authentication and key agreement for IoT/WSN: a vulnerable baseline, an enhanced ECC-based scheme, attacks, formal models and benchmarks"
+requires-python = ">=3.10"
+dependencies = ["cryptography>=41", "matplotlib>=3.5"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-q"
