@@ -162,7 +162,7 @@ REPORT.md           the test results
 
 ## ABAC in products vs this project
 
-Identity products (like JumpCloud) use ABAC or RBAC. A **server** checks your attributes and then gives you the data. That is fine while the server is trusted.
+Identity and access management products use ABAC or RBAC. A **server** checks your attributes and then gives you the data. That is fine while the server is trusted.
 
 With CP-ABE the **rule is inside the locked data**. Even if the storage is stolen or the cloud company is bad, people without the right attributes learn nothing. This project shows that idea, and makes many-file hierarchies and rule changes cheap.
 
