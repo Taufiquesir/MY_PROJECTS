@@ -1,0 +1,11 @@
+{
+ "backend": "arkworks",
+ "python": "3.12.3",
+ "machine": "x86_64",
+ "processor": "x86_64",
+ "cpu_count": 12,
+ "repeats": 5,
+ "file_bytes_per_level": 1024,
+ "date": "2026-12-14",
+ "cpu_model": "AMD Ryzen 5 5500U with Radeon Graphics"
+}
