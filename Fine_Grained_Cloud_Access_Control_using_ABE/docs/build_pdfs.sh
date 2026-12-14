@@ -3,7 +3,7 @@
 # Usage: bash docs/build_pdfs.sh        (run from the project folder)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
-OUT=docs/pdf; TMP="$(mktemp -d)"; mkdir -p "$OUT"
+OUT=docs/pdf; TMP="$(mktemp -d)"; mkdir -p "$OUT"; trap 'rm -rf "$TMP"' EXIT
 
 cat > "$TMP/style.css" <<'CSS'
 @page { size: A4; margin: 16mm 14mm; }
@@ -28,9 +28,15 @@ build() {  # build <input.md> <output.pdf> <title>
     --css "$TMP/style.css" -V pagetitle="$3" -o "$TMP/doc.html" --resource-path=".:docs:bench/results"
   # pandoc adds the title block; drop it, the first Markdown heading is the title
   sed -i 's#<header id="title-block-header">.*</header>##' "$TMP/doc.html" || true
-  google-chrome --headless=new --no-sandbox --disable-gpu --no-pdf-header-footer \
-    --print-to-pdf="$2" "file://$TMP/doc.html" >/dev/null 2>&1
-  echo "built $2 ($(du -h "$2" | cut -f1))"
+  echo "building $2 ... (about 10-30 seconds, please wait and do not press Ctrl+C)"
+  # own temporary profile: cannot clash with a Chrome window that is already open
+  if timeout 180 google-chrome --headless=new --no-sandbox --disable-gpu --no-pdf-header-footer \
+      --user-data-dir="$TMP/chrome-profile" --print-to-pdf="$TMP/out.pdf" "file://$TMP/doc.html" \
+      >/dev/null 2>&1 && [ -s "$TMP/out.pdf" ]; then
+    mv "$TMP/out.pdf" "$2"; echo "built $2 ($(du -h "$2" | cut -f1))"
+  else
+    echo "FAILED to build $2 (the old file, if any, is unchanged)"; return 1
+  fi
 }
 
 # 1. Interview notes: Part 9 (how to explain + Q&A), Part 10 (word list), resume lines
@@ -51,4 +57,3 @@ build IMPLEMENTATION_NOTES_FOR_BEGINNERS.md "$OUT/Beginner_Implementation_Notes.
   sed 's/^# /## /' docs/DESIGN.md | sed '1s/^## /# Design Notes: /;1s/Design notes/Design Notes/' ; echo
   echo '<div style="page-break-before:always"></div>'; echo; cat REPORT.md; } > "$TMP/all.md"
 build "$TMP/all.md" "$OUT/Project_Documentation.pdf" "Project Documentation"
-rm -rf "$TMP"
