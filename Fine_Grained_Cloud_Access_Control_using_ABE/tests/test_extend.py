@@ -104,13 +104,43 @@ def test_graft_new_level_in_new_branch(hospital):
     pk, msk, ct, st = hospital
     report_gate = ct.tree.transport_nodes()["report"]      # 2-of-2 -> 2-of-3 (broadens report)
     ct2, _, rep = extend_internal_graft(pk, ct, st, report_gate.id, "radiology and imaging_tech",
-                                        label="scan", data=b"MRI")
+                                        label="scan", data=b"MRI", allow_derived_access=True)
     assert rep.new_levels == ["scan"] and diff_ciphertexts(ct, ct2)["changed"] == []
     sk = keygen(pk, msk, ["radiology", "imaging_tech"])
     assert decrypt(sk, ct2) == {"scan": b"MRI"}
     # a radiology tech who is also in cardiology now satisfies 2-of-3 on the report gate
     sk2 = keygen(pk, msk, ["radiology", "imaging_tech", "cardiology"])
     assert set(decrypt(sk2, ct2)) == {"scan", "report", "summary"}
+
+
+def test_graft_that_creates_derived_access_is_refused_by_default(hospital):
+    pk, _, ct, st = hospital
+    report_gate = ct.tree.transport_nodes()["report"]   # 2-of-2 -> 2-of-3 puts @summary under it
+    with pytest.raises(ExtensionError, match="derive"):
+        extend_internal_graft(pk, ct, st, report_gate.id, "radiology")
+    on_leaf_under_or = ct.tree.transport_nodes()["summary"].children[1]    # the 'nurse' leaf
+    with pytest.raises(ExtensionError, match="derive"):
+        extend_internal_attach(pk, ct, st, on_leaf_under_or.id, "nurse_notice", b"x")
+
+
+def test_sealed_owner_state_roundtrip_and_tamper(hospital):
+    """Like the paper's C_sigma: the owner state can live in the cloud, encrypted."""
+    import os
+    from ehcpabe import IntegrityError, OwnerState
+    pk, msk, ct, st = hospital
+    key = os.urandom(32)
+    blob = st.seal(key)
+    assert b"deks" not in blob and len(blob) > 100
+    st2 = OwnerState.unseal(key, blob, ct.ct_id)
+    ct2, _, _ = extend_external(pk, ct, st2, "board_member", "audit", b"A")   # usable
+    assert "audit" in ct2.levels
+    with pytest.raises(IntegrityError):
+        OwnerState.unseal(os.urandom(32), blob, ct.ct_id)                      # wrong key
+    with pytest.raises(IntegrityError):
+        OwnerState.unseal(key, blob, b"\x00" * 16)                             # wrong ciphertext
+    bad = bytearray(blob); bad[-1] ^= 1
+    with pytest.raises(IntegrityError):
+        OwnerState.unseal(key, bytes(bad), ct.ct_id)
 
 
 def test_graft_tighten_is_a_minor_update(hospital):

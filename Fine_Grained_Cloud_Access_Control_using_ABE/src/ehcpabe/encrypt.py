@@ -13,7 +13,7 @@ from .authority import hash_attr
 from .errors import PolicyError
 from .keys import Ciphertext, LevelCT, OwnerState, PublicKey
 from .pairing import PairingGroup, get_group
-from .policy import AccessTree, Node
+from .policy import AccessTree, Node, derived_access_risks
 from .sss import eval_poly, random_poly
 from .symmetric import aead_encrypt, hkdf, new_key
 
@@ -79,12 +79,17 @@ FileSpec = Union[bytes, tuple[str, bytes]]   # data, or (file name, data)
 
 
 def encrypt(pk: PublicKey, policy: Union[str, AccessTree], files: Mapping[str, FileSpec],
-            grp: PairingGroup | None = None) -> tuple[Ciphertext, OwnerState]:
+            grp: PairingGroup | None = None,
+            allow_derived_access: bool = False) -> tuple[Ciphertext, OwnerState]:
     """Encrypt hierarchical files under one integrated access tree.
 
     policy  e.g. "@full( @report( @summary(doctor or nurse) and cardiology ) and senior )"
     files   {label: data} or {label: (name, data)}; exactly one entry per @label in the policy.
     Returns (ciphertext for the cloud, OwnerState kept privately by the owner).
+
+    A level that sits under a non-AND gate can be derived by users outside its own policy (see
+    ``policy.derived_access_risks``). That is refused with PolicyError unless
+    ``allow_derived_access=True``, in which case the wider access is intended and accepted.
     """
     grp = grp or get_group()
     tree = AccessTree.parse(policy) if isinstance(policy, str) else policy.copy()
@@ -96,6 +101,10 @@ def encrypt(pk: PublicKey, policy: Union[str, AccessTree], files: Mapping[str, F
         raise PolicyError(f"files must match levels exactly; missing={sorted(missing)} "
                           f"unexpected={sorted(extra)}")
 
+    risks = derived_access_risks(tree)
+    if risks and not allow_derived_access:
+        raise PolicyError("; ".join(risks) + ". Make every gate above a level an AND gate, or pass "
+                          "allow_derived_access=True if this wider access is intended.")
     ct_id = os.urandom(16)
     polys: dict[str, list[int]] = {}
     share_subtree(grp, tree.root, grp.random_scalar(), polys)   # s = q_root(0) random

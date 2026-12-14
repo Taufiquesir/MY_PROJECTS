@@ -148,10 +148,28 @@ def test_downward_derivation_through_threshold_gate(keys):
     """Hierarchy property: satisfying a higher level gives the lower level BELOW it, even when
     the lower level's own sub-policy is not satisfied (the gate's polynomial is fully known)."""
     pk, msk = keys
-    ct, _ = encrypt(pk, "@top(2 of (@low(x and y), a, b))", {"top": b"T", "low": b"L"})
+    ct, _ = encrypt(pk, "@top(2 of (@low(x and y), a, b))", {"top": b"T", "low": b"L"},
+                    allow_derived_access=True)
     sk = keygen(pk, msk, ["a", "b"])          # satisfies top via a, b; NOT x and y
     assert accessible_levels(ct.tree, {"a", "b"}) == {"top", "low"}
     assert decrypt(sk, ct) == {"top": b"T", "low": b"L"}
+
+
+def test_derived_access_is_refused_by_default(keys):
+    """A level under a non-AND gate would be readable by users outside its own policy."""
+    pk, msk = keys
+    from ehcpabe import derived_access_risks
+    for bad in ("@top(2 of (@low(x and y), a, b))", "@top(@a(x) or y)", "@t(@a(x) or y) and z"):
+        if "@t(" in bad:
+            bad = "@t( 2 of (@a(x), y, z) )"
+        with pytest.raises(PolicyError, match="derive"):
+            encrypt(pk, bad, {l: b"." for l in AccessTree.parse(bad).transport_nodes()})
+        assert derived_access_risks(AccessTree.parse(bad))
+    # the demo hierarchy and plain AND chains are clean
+    assert derived_access_risks(AccessTree.parse(HOSPITAL)) == []
+    # and the wider access is real: under @top(@a(x) or y) a user with only y reads @a
+    ct, _ = encrypt(pk, "@top(@a(x) or y)", {"top": b"T", "a": b"A"}, allow_derived_access=True)
+    assert decrypt(keygen(pk, msk, ["y"]), ct) == {"top": b"T", "a": b"A"}
 
 
 def test_random_policies_match_symbolic_oracle(keys):
@@ -182,7 +200,7 @@ def test_random_policies_match_symbolic_oracle(keys):
         if not labels:
             pol, labels = f"@top({pol})", ["top"]
         files = {l: f"data-{l}".encode() for l in labels}
-        ct, _ = encrypt(pk, pol, files)
+        ct, _ = encrypt(pk, pol, files, allow_derived_access=True)   # random trees: derivation is fine
         for _ in range(4):
             attrs = set(rng.sample(universe, rng.randint(0, 5)))
             expected = accessible_levels(ct.tree, attrs)

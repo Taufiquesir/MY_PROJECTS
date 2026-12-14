@@ -183,6 +183,23 @@ class OwnerState:
     def copy(self) -> "OwnerState":
         return OwnerState(self.ct_id, {k: list(v) for k, v in self.polys.items()}, dict(self.deks))
 
+    def seal(self, key: bytes) -> bytes:
+        """Encrypt the state with a 32-byte owner key (AES-256-GCM), so it can be stored next to
+        the ciphertext in the cloud. The paper does this for its σ values (its "C_σ"). Only the
+        holder of ``key`` can open it, and the ciphertext id is authenticated.
+        """
+        from .symmetric import aead_encrypt
+        return aead_encrypt(key, json.dumps(self.to_dict()).encode(),
+                            b"EHCPABE/v1/owner-state|" + self.ct_id)
+
+    @classmethod
+    def unseal(cls, key: bytes, blob: bytes, ct_id: bytes) -> "OwnerState":
+        """Inverse of :meth:`seal`. Raises IntegrityError for a wrong key or a tampered blob."""
+        from .symmetric import aead_decrypt
+        state = cls.from_dict(json.loads(aead_decrypt(
+            key, blob, b"EHCPABE/v1/owner-state|" + ct_id)))
+        return state
+
     def to_dict(self) -> dict:
         return {"type": "EHCPABE-OWNER-STATE", "ct_id": self.ct_id.hex(),
                 "polys": {k: [hex(c) for c in v] for k, v in self.polys.items()},

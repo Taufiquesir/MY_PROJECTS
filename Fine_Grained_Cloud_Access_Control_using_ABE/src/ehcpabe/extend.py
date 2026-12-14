@@ -19,7 +19,7 @@ from .encrypt import leaf_components, level_header, make_level, share_subtree
 from .errors import ExtensionError, PolicyError
 from .keys import Ciphertext, OwnerState, PublicKey
 from .pairing import PairingGroup, get_group
-from .policy import AccessTree, Node, _Parser
+from .policy import AccessTree, Node, _Parser, derived_access_risks
 from .sss import eval_poly, poly_with_constraints
 
 
@@ -52,6 +52,13 @@ def _iter(node: Node):
         n = stack.pop()
         yield n
         stack.extend(n.children)
+
+
+def _check_risks(ct2: Ciphertext, allow: bool) -> None:
+    risks = derived_access_risks(ct2.tree)
+    if risks and not allow:
+        raise ExtensionError("; ".join(risks) + ". Pass allow_derived_access=True if this wider "
+                             "access is intended.")
 
 
 def _new_label_ok(ct: Ciphertext, label: str) -> str:
@@ -114,7 +121,7 @@ def extend_external(pk: PublicKey, ct: Ciphertext, state: OwnerState, extra_poli
 
 def extend_internal_attach(pk: PublicKey, ct: Ciphertext, state: OwnerState, node_id: str,
                            label: str, data: bytes, name: str = "",
-                           grp: Optional[PairingGroup] = None):
+                           grp: Optional[PairingGroup] = None, allow_derived_access: bool = False):
     """INTERNAL extension (no update): make an EXISTING node a new level.
 
     Example: the tree already contains "(doctor or nurse) and cardiology" as an internal node, and
@@ -133,6 +140,7 @@ def extend_internal_attach(pk: PublicKey, ct: Ciphertext, state: OwnerState, nod
         raise ExtensionError(f"node {node_id} is already level @{node.label}")
     node.label = label
     ct2.tree.validate()
+    _check_risks(ct2, allow_derived_access)
     ct2.levels[label], st2.deks[label] = make_level(grp, pk, ct2.ct_id, label, node.id,
                                                     st2.polys[node.id][0], data, name)
     return ct2, st2, ExtensionReport("internal-attach", [label], note="old components untouched")
@@ -141,7 +149,7 @@ def extend_internal_attach(pk: PublicKey, ct: Ciphertext, state: OwnerState, nod
 def extend_internal_graft(pk: PublicKey, ct: Ciphertext, state: OwnerState, parent_id: str,
                           sub_policy: str, label: Optional[str] = None,
                           data: Optional[bytes] = None, name: str = "", tighten: bool = False,
-                          grp: Optional[PairingGroup] = None):
+                          grp: Optional[PairingGroup] = None, allow_derived_access: bool = False):
     """INTERNAL extension: add a new branch ``sub_policy`` under existing gate ``parent_id``.
 
     tighten=False ("no update"): the gate goes from t-of-n to t-of-(n+1) with the SAME polynomial.
@@ -175,6 +183,8 @@ def extend_internal_graft(pk: PublicKey, ct: Ciphertext, state: OwnerState, pare
         branch.label = label
     parent.children.append(branch)
     n_new = len(parent.children)
+    if not tighten:                       # tightening yields an AND-like gate; check after it
+        _check_risks(ct2, allow_derived_access)
     report = ExtensionReport("internal-graft-tighten" if tighten else "internal-graft")
     old_q = st2.polys[parent.id]
 
@@ -189,6 +199,7 @@ def extend_internal_graft(pk: PublicKey, ct: Ciphertext, state: OwnerState, pare
     else:
         parent.threshold += 1
         tree.validate()
+        _check_risks(ct2, allow_derived_access)
         before_leaves = {n.id for n in _iter(parent) if n.is_leaf} - {n.id for n in _iter(branch)}
         # same secret q(0), fresh polynomial of the higher degree
         share_subtree(grp, parent, old_q[0], st2.polys)

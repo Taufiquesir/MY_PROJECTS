@@ -387,3 +387,34 @@ def satisfies(tree: AccessTree, attrs: set[str], node: Optional[Node] = None) ->
         return sum(rec(c) for c in n.children) >= n.threshold
 
     return rec(node or tree.root)
+
+
+def derived_access_risks(tree: AccessTree) -> list[str]:
+    """Find levels whose secret can be *derived* by users who do not satisfy the level's own policy.
+
+    The paper's Decrypt only uses the subtree under a level, but the mathematics allows more: a
+    user who satisfies a gate through *other* children learns that gate's whole polynomial, and
+    so the secret of every child, including children the user does not satisfy. For an AND gate
+    (t == n) this is harmless: satisfying the gate means satisfying every child. For a gate with
+    t < n it hands the child's level to users outside the child's own policy. For example,
+    under ``@top(@a(x) or y)`` a user holding only ``y`` can read ``@a``.
+
+    A level is therefore *safe* when every proper ancestor gate is an AND gate. This returns a
+    human-readable message for every level that is not. The check is conservative: it can warn
+    about a tree whose attributes overlap in a way that happens to hide the problem.
+    """
+    risks: list[str] = []
+    parents = tree.parents()
+    for label, node in tree.transport_nodes().items():
+        cur, bad = node, None
+        while cur.id in parents:
+            par, _ = parents[cur.id]
+            if par.threshold < len(par.children):
+                bad = par
+                break
+            cur = par
+        if bad is not None:
+            risks.append(f"level @{label} sits under gate {bad.id} "
+                         f"({bad.threshold}-of-{len(bad.children)}): users who satisfy that gate "
+                         f"through other branches can derive @{label} without its own policy")
+    return risks

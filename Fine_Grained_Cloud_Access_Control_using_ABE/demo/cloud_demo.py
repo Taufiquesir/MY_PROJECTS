@@ -134,15 +134,18 @@ def main() -> None:
         try_read(who, keys[who], cloud, "patient-1042")
 
     banner("7. INTERNAL extension (no update): new file for an existing sub-policy")
-    nurse_leaf = next(n for n in ct2.tree.leaves() if n.attr == "nurse")
+    cardio_leaf = next(n for n in ct2.tree.leaves() if n.attr == "cardiology")
     t0 = time.perf_counter()
-    ct3, st3, rep = extend_internal_attach(pk, ct2, st2, nurse_leaf.id, "ward_notice",
-                                           b"Nurses: visiting hours changed to 4-6 pm.")
-    print(f"  existing node {nurse_leaf.id} = '{nurse_leaf.attr}' is now level @ward_notice "
+    ct3, st3, rep = extend_internal_attach(pk, ct2, st2, cardio_leaf.id, "ward_notice",
+                                           b"Cardiology ward: visiting hours changed to 4-6 pm.")
+    print(f"  existing node {cardio_leaf.id} = '{cardio_leaf.attr}' is now level @ward_notice "
           f"({(time.perf_counter() - t0) * 1000:.1f} ms)")
     show_diff(ct2, ct3)
     cloud.put("patient-1042", ct3)
+    try_read("Bob (cardiology nurse)", keys["Bob (cardiology nurse)"], cloud, "patient-1042")
     try_read("Carol (ER nurse)", keys["Carol (ER nurse)"], cloud, "patient-1042")
+    print("  (attaching to the 'nurse' leaf instead would be REFUSED: it sits under an OR gate, so\n"
+          "   doctors could derive it. See derived_access_risks().)")
 
     banner("8. INTERNAL extension (minor update): report now also needs 'hipaa_trained'")
     or_node = ct3.tree.transport_nodes()["report"]

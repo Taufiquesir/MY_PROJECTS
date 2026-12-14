@@ -20,13 +20,13 @@ from .extend import (diff_ciphertexts, extend_external, extend_internal_attach,
                      extend_internal_graft)
 from .keys import Ciphertext, MasterKey, OwnerState, PublicKey, SecretKey
 from .pairing import get_group
-from .policy import AccessTree, accessible_levels
+from .policy import AccessTree, accessible_levels, derived_access_risks
 
 __version__ = "1.0.0"
 __all__ = [
     "setup", "keygen", "encrypt", "decrypt", "can_decrypt",
     "extend_external", "extend_internal_attach", "extend_internal_graft", "diff_ciphertexts",
-    "AccessTree", "accessible_levels", "get_group",
+    "AccessTree", "accessible_levels", "derived_access_risks", "get_group",
     "PublicKey", "MasterKey", "SecretKey", "Ciphertext", "OwnerState",
     "EHCPABEError", "PolicyError", "AccessDenied", "IntegrityError", "ExtensionError",
 ]
