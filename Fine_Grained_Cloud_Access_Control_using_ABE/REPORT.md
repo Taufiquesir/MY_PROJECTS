@@ -86,12 +86,13 @@ Both methods grow in a straight line with n. With 3 levels the best possible gai
 
 ## 4. Safety tests
 
-`make test-all` gives **88 passed**.
+`make test-all` gives **108 passed**.
 
 | Area | Tests | What is checked |
 |---|---|---|
 | Correct access | 51 | rule reader (10 good and 16 bad rules), secret splitting, hospital access for 10 attribute sets, thresholds, 100 random rules checked against a plain-logic model, save and load, same access as BSW07, refusal of risky rules |
 | Extension | 14 | old data unchanged byte by byte, repeated extension, AND-only rule (and a test showing OR really leaks), attach, graft (broaden or tighten), refusal of risky changes, sealed owner state, error cases |
+| Edge cases | 20 | same attribute in two leaves, duplicate and mixed-case attributes, reserved words, bad names and labels, a 5000-node rule refused, non-bytes file, stable choice among satisfied children, old copy keeps old access after tightening, user with no attributes, opening never changes the package |
 | Safety | 23 | missing attribute, random output each time, 2 or 3 users joining keys, key from another authority, 10 ways of changing data, swapped or renamed levels, re-randomising attack, bad curve points, broken structure, the slow pure-Python backend |
 
 ## 4b. Compared with the paper's own tests
@@ -115,6 +116,6 @@ The times cannot be compared directly (different curve, language, and computer).
 
 ## 6. Resume lines (real numbers)
 
-- Built **EH-CP-ABE** (IEEE TIFS 2022) in Python on BLS12-381. It locks k linked files in one package with AES-256-GCM. It has 88 tests for joined keys, changed data, re-randomising, and bad curve points.
+- Built **EH-CP-ABE** (IEEE TIFS 2022) in Python on BLS12-381. It locks k linked files in one package with AES-256-GCM. It has 108 tests for joined keys, changed data, re-randomising, and bad curve points.
 - Locking **10 linked files in one package was 4.5x faster and 82.6% smaller** than one BSW07 lock per file. Opening was **5.4x faster**.
 - **Adding a new access level took 2.5 ms and changed no old data.** That is 13.7 times faster than locking a 10-level record again.

@@ -8,7 +8,7 @@ It is a working Python version of this research paper:
 
 The scheme is called **EH-CP-ABE**. The name is long. The idea is simple (see below).
 
-The project has a working scheme, a comparison scheme, a demo, 88 tests, and speed tests. I checked my code against the paper. All differences are listed in [docs/DESIGN.md](docs/DESIGN.md), section 6.
+The project has a working scheme, a comparison scheme, a demo, 108 tests, and speed tests. I checked my code against the paper. All differences are listed in [docs/DESIGN.md](docs/DESIGN.md), section 6.
 
 ---
 
@@ -66,7 +66,7 @@ The paper reports the same kind of gain (about 4.6 times for 10 files). More det
 
 ```bash
 make venv      # make a Python environment and install what is needed
-make test      # run 87 fast tests (about 4 seconds)
+make test      # run 107 fast tests (about 4 seconds)
 make demo      # run the hospital story: attacks, blocks, and 3 extensions
 make report    # run the speed tests and draw the graphs
 ```
@@ -122,7 +122,7 @@ src/ehcpabe/        the scheme itself
   symmetric.py      AES-GCM and HKDF
 src/baseline/       the normal BSW07 method, for comparison
 demo/cloud_demo.py  the hospital story
-tests/              88 tests
+tests/              108 tests
 bench/              speed tests, graphs, results
 docs/DESIGN.md      the design, and the differences from the paper
 docs/papers/        reading list
@@ -136,7 +136,7 @@ REPORT.md           the test results
 | 1. Study and design | reading list, design notes | yes |
 | 2. Core scheme | Setup, KeyGen, rule reader, lock, open, BSW07 baseline | yes |
 | 3. Extendable rule | external and internal extension, demo | yes |
-| 4. Testing | 88 tests: correct access, wrong users, joined keys, changed data, extensions | yes |
+| 4. Testing | 108 tests: correct access, wrong users, joined keys, changed data, extensions | yes |
 | 5. Speed | levels 1 to 10, attributes 5 to 50, extension cost, graphs | yes |
 | 6. Documents | this README, REPORT, DESIGN, beginner notes | yes |
 

@@ -475,7 +475,7 @@ Plain BSW07, one package per file, with the **same** library and AES-GCM, so the
 
 ## 7. The tests
 
-Run `make test` (87 fast tests) or `make test-all` (88 tests, with the slow pure-Python backend).
+Run `make test` (107 fast tests) or `make test-all` (108 tests, with the slow pure-Python backend).
 
 - **`test_correctness.py` (51)**
   - rule reader: good rules round-trip, 16 bad rules are refused
@@ -484,6 +484,7 @@ Run `make test` (87 fast tests) or `make test-all` (88 tests, with the slow pure
   - `test_random_policies_match_symbolic_oracle`: **100 random rules and attribute sets**. The real crypto opens exactly what the plain-logic checker predicts. This one test is strong proof that the scheme works for any tree.
   - save and load as JSON, same access as BSW07, risky rules refused
 - **`test_extend.py` (14):** old data unchanged byte by byte, the OR leak, widen and tighten, refusal of risky changes, sealed owner state, error cases.
+- **`test_edge_cases.py` (20):** the edge cases from part 6 that need their own test: same attribute twice, duplicate and mixed-case attributes, reserved words, huge rules, non-bytes files, stable choice among satisfied children, old copy after tightening, no attributes, and "opening never changes the package".
 - **`test_security.py` (23):** wrong users, 2 or 3 users joining keys, key from another authority, 10 ways of changing data, swapped and renamed levels, the re-randomising attack, bad curve points, and the pure-Python backend.
 
 **To write a new test**, use the `keys` fixture (one authority per session) or `hospital` (a ready 3-level package) from `tests/conftest.py`.
@@ -512,7 +513,7 @@ Run `make test` (87 fast tests) or `make test-all` (88 tests, with the slow pure
 3. **Joined keys:** each key has its own random `r`, so keys cannot be mixed.
 4. **Hierarchy:** one tree with marked "transport nodes". The leaf pieces are shared by all files. With 10 levels it is 4.5x faster and 83% smaller.
 5. **Extension:** add levels above (AND only, because OR leaks, and I show the leak in a test) or inside the tree. Making a gate stricter renews only that subtree and re-wraps 32-byte keys, never the files.
-6. **Engineering:** BLS12-381 with Rust, a two-key design with HKDF and AES-GCM, and 88 tests that include changed data and a re-randomising attack.
+6. **Engineering:** BLS12-381 with Rust, a two-key design with HKDF and AES-GCM, and 108 tests that include changed data and a re-randomising attack.
 7. **Honesty:** I compared my code with the paper. Two parts differ, and I do not claim the paper's proof.
 
 ### 10 minutes (whiteboard)

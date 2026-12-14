@@ -47,7 +47,7 @@ build() {  # build <input.md> <output.pdf> <title>
 # 1. Interview notes: Part 9 (how to explain + Q&A), Part 10 (word list), resume lines
 {
   echo "# Interview Notes: Fine-Grained Cloud Access Control using ABE"; echo
-  echo "Quick facts: EH-CP-ABE (IEEE TIFS 2022), BLS12-381 pairings, AES-256-GCM, 88 tests. Measured with 10 levels: lock 4.5x faster, open 5.4x faster, lock data 82.6% smaller, new level added in 2.5 ms with no old data changed (13.7x faster than locking again)."; echo
+  echo "Quick facts: EH-CP-ABE (IEEE TIFS 2022), BLS12-381 pairings, AES-256-GCM, 108 tests. Measured with 10 levels: lock 4.5x faster, open 5.4x faster, lock data 82.6% smaller, new level added in 2.5 ms with no old data changed (13.7x faster than locking again)."; echo
   sed -n '/^## 9\. How to explain/,/^## 11\. Exercises/p' IMPLEMENTATION_NOTES_FOR_BEGINNERS.md | sed '$d'
   echo; echo "## Resume lines (real numbers)"; echo
   sed -n '/^## 6\. Resume lines/,$p' REPORT.md | tail -n +2
