@@ -14,7 +14,7 @@ Files marked **✅ in folder** were downloaded on 2026-12-14. The others are
 
 | # | Paper | Status | Why it matters here |
 |---|-------|--------|---------------------|
-| P1 | M. Xiao, H. Li, Q. Huang, S. Yu, W. Susilo, **"Attribute-Based Hierarchical Access Control With Extendable Policy"**, *IEEE TIFS* 17:1868–1883, 2022. DOI [10.1109/TIFS.2022.3173412](https://doi.org/10.1109/TIFS.2022.3173412) | 🔒 Paywalled | **The target paper (EH-CP-ABE).** Hierarchical encryption plus external and internal extension of the policy. |
+| P1 | M. Xiao, H. Li, Q. Huang, S. Yu, W. Susilo, **"Attribute-Based Hierarchical Access Control With Extendable Policy"**, *IEEE TIFS* 17:1868–1883, 2022. DOI [10.1109/TIFS.2022.3173412](https://doi.org/10.1109/TIFS.2022.3173412) | ✅ read in full; kept **locally only** as `P1_Xiao_et_al_2022_EH-CP-ABE.pdf` (IEEE copyright, so it is git-ignored and not pushed) | **The target paper (EH-CP-ABE).** Hierarchical encryption plus external and internal extension of the policy. |
 | P2 | S. Wang, J. Zhou, J. K. Liu, J. Yu, J. Chen, W. Xie, **"An Efficient File Hierarchy Attribute-Based Encryption Scheme in Cloud Computing"**, *IEEE TIFS* 11(6):1265–1277, 2016. DOI [10.1109/TIFS.2016.2523941](https://doi.org/10.1109/TIFS.2016.2523941) | 🔒 Paywalled | **FH-CP-ABE**, the scheme EH-CP-ABE extends. Introduces the *integrated access tree* with *transport nodes*. |
 
 Save them as `P1_Xiao_et_al_2022_EH-CP-ABE.pdf` and `P2_Wang_et_al_2016_FH-CP-ABE.pdf`.
@@ -52,11 +52,8 @@ Save them as `P1_Xiao_et_al_2022_EH-CP-ABE.pdf` and `P2_Wang_et_al_2016_FH-CP-AB
 > the proposed scheme is highly efficient in terms of encryption and decryption. With the number of
 > the files increasing, the advantages of our scheme become more and more conspicuous.
 
-> **Honesty note.** Both full texts were unavailable while this code was written. The
-> implementation follows everything the two abstracts confirm, plus the published BSW07
-> construction (file 03) that FH-CP-ABE is built on. Where the exact equations of P1 were unknown,
-> the design choices are written down and justified in [`../DESIGN.md`](../DESIGN.md) §6. When you
-> get P1, compare it with that section and adjust.
+> **Paper vs code.** The full text of P1 was read after the first implementation. The comparison,
+> with every difference and the reason for it, is in [`../DESIGN.md`](../DESIGN.md) §6.
 
 ## 2. Foundations (read in this order)
 
@@ -90,4 +87,5 @@ Save them as `P1_Xiao_et_al_2022_EH-CP-ABE.pdf` and `P2_Wang_et_al_2016_FH-CP-AB
 2. Beimel (15), §1–3: Shamir secret sharing and threshold gates.
 3. BSW07 (03), §1, §3, §4: the full CP-ABE scheme. **Re-derive the decryption equation by hand.**
 4. This repo's [`../../IMPLEMENTATION_NOTES_FOR_BEGINNERS.md`](../../IMPLEMENTATION_NOTES_FOR_BEGINNERS.md).
-5. P2, then P1, once you have them through the IIIT network.
+5. P1 Section IV (the construction), side by side with [`../DESIGN.md`](../DESIGN.md) §6.
+6. P2 if you want the history of transport nodes.

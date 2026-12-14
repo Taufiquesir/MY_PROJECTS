@@ -21,6 +21,7 @@ Part 10 is a glossary to come back to whenever a word is unclear.
    2.7 Access policies and access trees
 3. [Attribute-Based Encryption (CP-ABE / BSW07)](#3-attribute-based-encryption-cp-abe--bsw07)
 4. [Hierarchy and extension (FH-CP-ABE → EH-CP-ABE)](#4-hierarchy-and-extension-fh-cp-abe--eh-cp-abe)
+   4.5 [What the paper says, and where this code differs](#45-what-the-paper-says-and-where-this-code-differs)
 5. [Code walkthrough, file by file](#5-code-walkthrough-file-by-file)
 6. [Edge cases catalogue](#6-edge-cases-catalogue)
 7. [The tests, and what each one proves](#7-the-tests-and-what-each-one-proves)
@@ -353,7 +354,8 @@ components.
   tags. So **every** modification we could think of is rejected, including a clever
   **homomorphic re-randomisation** (the attacker turns the encryption under `s` into one under
   `s + t`). Test: `test_homomorphic_rerandomisation_attack_is_caught`. The paper's formal
-  IND-CCA proof (most likely a Fujisaki–Okamoto-style transform) is **not** re-proved here. Say
+  IND-CCA proof (random oracle model, CBDH assumption, Theorem 1) is **not** re-proved here, and
+  because our KEM differs slightly from the paper's (§4.5), it is not claimed for this code. Say
   this honestly in interviews.
 * **"Selective" vs "adaptive"** security, and the **generic group model**: proof-technique details.
   BSW07 is proven in the generic group model (it assumes the attacker only uses group operations).
@@ -406,9 +408,16 @@ random test checks that the crypto matches the prediction 100 times.
 ```
 A user with `{a, b}` satisfies `top` (2 of 3), so they know `top`'s polynomial and can derive
 `low` **without having x and y**. This is mathematically unavoidable with tree secret sharing.
-**Design rule:** build hierarchies as `higher = AND(lower, extra)`. Then the effective and written
-policies agree. Use `accessible_levels(tree, attrs)` to check before encrypting real data.
-Test: `test_downward_derivation_through_threshold_gate`.
+**This is now checked for you.** `derived_access_risks(tree)` lists every level that has a
+non-AND gate (`t < n`) above it, because only AND gates are safe: satisfying an AND gate means
+satisfying *all* its children. `encrypt()` and the extension functions **raise** an error for such
+trees, unless you pass `allow_derived_access=True` to say "yes, I want that wider access".
+Rule of thumb: build hierarchies as `higher = AND(lower, extra)`.
+Tests: `test_derived_access_is_refused_by_default`, `test_downward_derivation_through_threshold_gate`.
+
+*Why the paper does not worry:* its Decrypt only evaluates the subtree of the level you ask for,
+bottom-up. But a user can always do the extra interpolation by hand (it is just maths), so the
+safe design is to make the written policy equal to what the maths allows.
 
 ### 4.3 Extension: adding data later
 
@@ -424,6 +433,7 @@ new_root = AND( old_root , extra_policy )      labelled @audit
   and a random `q(0) = s_new`. Share `extra_policy` from `q(2)`.
 * Upload only: the new leaves, the new `C`, the wrapped DEK and the encrypted file.
 * **Old components are byte-for-byte unchanged** (`diff_ciphertexts` shows 0 changed).
+* **The paper allows any threshold `k_R` for the new root. This code allows only AND (`k_R = n`).**
 * **Why AND only? A real attack.** If the new root were `OR(old_root, intern)`, an OR polynomial
   is a constant, so `s_new = s_old`. An intern satisfies the OR, learns that constant, and **reads
   the old top-secret level**. The test `test_external_or_is_refused_and_would_really_leak`
@@ -449,6 +459,26 @@ Example: adding `pharmacist` under `(doctor or nurse)` lets pharmacists read the
 * **File bodies are never re-encrypted.** That is why we use KEM/DEM.
 * **Edge case: you cannot take back what was already downloaded.** Someone who downloaded the old
   version keeps old access (true for all encryption). Revocation needs other techniques.
+
+### 4.5 What the paper says, and where this code differs
+
+The paper (Xiao et al. 2022, Section IV) was read in full and compared with this code. In one
+sentence: **the hierarchy, the tree construction and the extension algorithms match; the
+cryptographic equations are a different but equivalent instantiation.**
+
+| Topic | Paper | This code | Plain-words reason |
+|-------|-------|-----------|--------------------|
+| Pairing | `e: G0×G0→GT` (both sides the same group) | Two different groups `G1`, `G2` (BLS12-381) | Modern, safer curve. It forces each piece into G1 or G2 so the pairing formulas still cancel. |
+| User key | `D = g^α h^r`, `D_i = g^r·H1(i)^{r_i}`, `D'_i = h^{r_i}` | BSW07 form `D = g2^((α+r)/β)`, … | Both put a fresh random `r` in the key (anti-collusion). The baseline needs BSW07 keys, so using them for both keeps the benchmark fair. |
+| Hiding the file key | A random group element `R̂`, stored as `C1 = R̂·e(g,g)^{ασ}` | The key is hashed straight from `e(g,g)^{ασ}` | Storing `R̂` needs saving a pairing-group element to disk; the library cannot. Hashing the value is the standard equivalent and gives smaller ciphertexts. |
+| Proof | IND-CCA, random oracle model, CBDH assumption, needs an IND-CCA symmetric cipher | Not re-proved. AES-GCM tags catch every tampering we tried | Our KEM is not exactly the paper's, so its theorem does not directly apply. Do not claim it. |
+| What the owner keeps | Only `σ` of each non-leaf node (encrypted, stored in the cloud) | Full polynomials and the file keys; `seal()` encrypts them for cloud storage | **Gap in the paper:** adding a branch under a gate (Case 1) needs the gate's whole polynomial, not just `σ`. |
+| New root in external extension | Any threshold | AND only | Any other threshold leaks the old top level (see 4.3). |
+| Tightening (Case 2) | Re-encrypts the **file data** of every affected node | Re-wraps only the 32-byte file key | Because of the key/data split, big files never need re-encryption. |
+| Results | 10 files: ~23 s separate vs ~5 s hierarchical | 135 ms vs 30 ms (**4.5×**, same ratio) | Different language and curve, same behaviour. |
+
+**Mini-lesson for explaining to others:** when you implement a paper, write down *every* place you
+deviate and *why*. That table is what interviewers actually ask about.
 
 ---
 
@@ -613,14 +643,17 @@ fair. `level_policies()` cuts the integrated tree into stand-alone per-file poli
 | 44 | Extension applied repeatedly | Works; ids stay unique | `test_external_extension_can_be_repeated` |
 | 45 | Tighten, then extend again | Works (the state is updated) | `test_graft_tighten…` |
 | 46 | Users who downloaded before tightening | Keep old access (cannot be revoked) | documented |
+| 47 | A level under a non-AND gate, e.g. `@top(@a(x) or y)` | `PolicyError`/`ExtensionError` (a user with only `y` could read `@a`), unless `allow_derived_access=True` | `derived_access_risks`, `test_derived_access_is_refused_by_default` |
+| 48 | Attach a new level to a node that sits under an OR gate (e.g. the `nurse` leaf) | `ExtensionError` for the same reason | `test_graft_that_creates_derived_access_is_refused_by_default` |
+| 49 | Owner state stored in the cloud | Use `state.seal(key)`; wrong key, wrong ciphertext id or a changed byte → `IntegrityError` | `test_sealed_owner_state_roundtrip_and_tamper` |
 
 ---
 
 ## 7. The tests, and what each one proves
 
-Run: `make test` (84 fast tests) or `make test-all` (85, including the pure-Python backend).
+Run: `make test` (87 fast tests) or `make test-all` (88, including the pure-Python backend).
 
-* **`test_correctness.py` (50)**
+* **`test_correctness.py` (51)**
   * Parser round-trips and 16 malformed policies → the language is well-defined.
   * Shamir/Lagrange → the core maths is right.
   * `test_hospital_levels` (10 attribute sets) → the exact access matrix of §1.
@@ -629,8 +662,8 @@ Run: `make test` (84 fast tests) or `make test-all` (85, including the pure-Pyth
     gives strong evidence of correctness for arbitrary trees.
   * JSON round-trips, and **baseline equivalence** (EH-CP-ABE and BSW07 give the same access for
     nested policies).
-* **`test_extend.py` (12)**: byte-exact "nothing old changed", AND-only safety plus the actual
-  leak, broaden vs tighten semantics, error cases.
+* **`test_extend.py` (14)**: byte-exact "nothing old changed", AND-only safety plus the actual
+  leak, broaden vs tighten semantics, refusal of derived access, sealed owner state, error cases.
 * **`test_security.py` (23)**: unauthorised users, collusion of 2–3 users, foreign authority,
   10 tampering vectors, level swap/rename, the malleability attack, invalid points, and the
   `pyecc` backend.
@@ -677,7 +710,7 @@ re-encrypting. It is 4.5× faster and 83% smaller than encrypting each file sepa
 5. **Extension**: new levels can be attached above (AND only, because OR would leak, and I
    demonstrate the leak in a test) or inside the tree; tightening re-randomises only the affected
    subtree and re-wraps 32-byte keys, never file bodies.
-6. **Engineering**: BLS12-381 via Rust bindings, KEM/DEM with HKDF and AES-GCM, 85 tests
+6. **Engineering**: BLS12-381 via Rust bindings, KEM/DEM with HKDF and AES-GCM, 88 tests
    including tampering and a homomorphic re-randomisation attack.
 
 ### 10-minute whiteboard script

@@ -3,8 +3,9 @@
 A working Python implementation of **Extendable Hierarchical Ciphertext-Policy Attribute-Based
 Encryption**, based on Xiao, Li, Huang, Yu and Susilo, *"Attribute-Based Hierarchical Access
 Control With Extendable Policy"*, IEEE TIFS 17 (2022), on **BLS12-381** bilinear pairings.
-It includes a BSW07 baseline, a cloud demo, an 85-test security and correctness suite, and
-benchmarks.
+It includes a BSW07 baseline, a cloud demo, an 88-test security and correctness suite, and
+benchmarks. The implementation was checked line by line against the paper's Section IV; every
+difference is listed and justified in [docs/DESIGN.md §6](docs/DESIGN.md).
 
 > **The idea in one sentence.** The access policy is enforced **by the encryption itself**, not by
 > a server checking a list. A hospital can upload one encrypted patient record to an untrusted
@@ -71,7 +72,7 @@ Beginner-friendly explanation of every concept and edge case:
 
 ```bash
 make venv          # python3 -m venv .venv && pip install -r requirements.txt
-make test          # 84 fast tests, about 3 s (make test-all adds the pure-Python backend test)
+make test          # 87 fast tests, about 4 s (make test-all adds the pure-Python backend test)
 make demo          # the owner → cloud → users story, with collusion, tampering and 3 extensions
 make report        # benchmarks → bench/results/*.csv, *.png, results.md
 ```
@@ -124,7 +125,7 @@ IMPLEMENTATION_NOTES_FOR_BEGINNERS.md   in-depth tutorial on every concept and e
 | 1. Understand and design | Reading list and papers ([docs/papers](docs/papers/README.md)); design spec ([docs/DESIGN.md](docs/DESIGN.md)): entities, algorithms, demo hierarchy, extension semantics | ✅ |
 | 2. Core scheme | Setup, KeyGen, policy parser (AND/OR/threshold), hierarchical Encrypt, Decrypt, KEM/DEM with AES-GCM, BSW07 baseline | ✅ |
 | 3. Extendable policy | External extension, internal attach, internal graft (broaden / tighten), ciphertext diff; shown in `demo/cloud_demo.py` | ✅ |
-| 4. Testing and security | 85 pytest tests: correctness (including 100 randomised policy/attribute pairs against a symbolic oracle), unauthorised users, collusion, 10 tampering vectors plus level swap/rename, a malleability attack, invalid points, extension safety | ✅ |
+| 4. Testing and security | 88 pytest tests: correctness (including 100 randomised policy/attribute pairs against a symbolic oracle), unauthorised users, collusion, 10 tampering vectors plus level swap/rename, a malleability attack, invalid points, extension safety | ✅ |
 | 5. Performance | Levels 1–10, attributes 5–50, setup/keygen, extension vs re-encryption; 5 repeats; plots and tables ([REPORT.md](REPORT.md)) | ✅ |
 | 6. Documentation | This README, REPORT.md, DESIGN.md, beginner notes | ✅ |
 
@@ -150,12 +151,16 @@ Full tables: [bench/results/results.md](bench/results/results.md). Analysis: [RE
 
 ## Limitations (stated honestly)
 
-* **The paper's full text was not available** (IEEE paywall). The construction follows the paper's
-  abstract, FH-CP-ABE's published design, and BSW07 §4.2. The extension semantics are a reasoned
-  reconstruction ([DESIGN.md §6](docs/DESIGN.md)). Compare against the paper when you have it.
-* The pairing layer is **CPA-secure (as in BSW07)**. Rejection of modified ciphertexts comes from
-  the AEAD/KDF layer, not from the paper's formal IND-CCA proof (for example a Fujisaki–Okamoto
-  transform).
+* **Not a line-for-line copy of the paper's equations.** The hierarchy, polynomial construction and
+  extension algorithms follow the paper. The key form (BSW07's) and the KEM (hashed key instead of
+  a masked random GT element, which the pairing library cannot store) differ. Each difference and
+  its reason is in [DESIGN.md §6](docs/DESIGN.md).
+* The paper's **IND-CCA proof (CBDH, random oracle) is not claimed for this code**, because the KEM
+  differs. Rejection of modified ciphertexts comes from the AEAD/KDF layer and is tested, not proved.
+* **Gaps in the paper that this code closes:** the owner must keep full polynomials (not only `σ`)
+  for internal extension Case 1; and an external-extension root that is not an AND gate would leak
+  the old top level. Trees where a level can be derived outside its own policy are refused unless
+  you pass `allow_derived_access=True`.
 * No **user revocation**, a known weakness of ABE: a revoked user keeps old keys. Mitigations are
   key expiry attributes or re-encryption.
 * Policies are **public** (no hidden policies). The authority can decrypt everything (key escrow).

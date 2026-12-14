@@ -103,13 +103,29 @@ the two schemes, because the key format is BSW07's.
 
 ## 4. Security evaluation (test-suite summary)
 
-`make test-all`: **85 passed**.
+`make test-all`: **88 passed**.
 
 | Area | Tests | What is checked |
 |------|-------|-----------------|
-| Correctness | 50 | Parser (10 valid and 16 invalid policies), Shamir and Lagrange, hospital hierarchy for 10 attribute sets, thresholds, top-down hierarchy derivation, 100 random policy/attribute pairs vs the symbolic oracle, JSON round-trips, baseline equivalence |
-| Extension | 12 | Byte-exact "unchanged" checks, repeated extension, AND-only rule (and a demonstration that OR *does* leak), attach, graft broaden/tighten, error cases, mismatched owner state |
+| Correctness | 51 | Parser (10 valid and 16 invalid policies), Shamir and Lagrange, hospital hierarchy for 10 attribute sets, thresholds, top-down hierarchy derivation, 100 random policy/attribute pairs vs the symbolic oracle, JSON round-trips, baseline equivalence |
+| Extension | 14 | Byte-exact "unchanged" checks, repeated extension, AND-only rule (and a demonstration that OR *does* leak), attach, graft broaden/tighten, error cases, mismatched owner state |
 | Security | 23 | Missing attribute, randomised ciphertexts, collusion of 2–3 users (any user's `D`), foreign authority, 10 tampering vectors, level swap, level rename, homomorphic re-randomisation attack, invalid curve points, structural mismatch, pure-Python backend |
+
+## 4b. Comparison with the paper's own evaluation
+
+| | Paper (Xiao et al. 2022) | This work |
+|---|---|---|
+| Implementation | Java, JPBC Type A curve, 160-bit group order, Intel i5 2.3 GHz | Python + Rust, BLS12-381, Ryzen 5 5500U |
+| Workload | 300 KB PDF per file, 1000 runs per point | 1 KiB per file, 5 runs per point |
+| 10 files, separated vs hierarchical encryption | about 23 s vs about 5 s (**about 4.6×**) | 135.5 ms vs 30.0 ms (**4.5×**) |
+| External extension vs encrypting everything | "about 2 s faster" at 50 attributes | constant 2.5 ms vs 12–34 ms (4.8–13.7×) |
+| Internal extension, Case 2 | cost rises with the number of updated attributes; equals full encryption when the whole tree is updated | same shape: refreshed leaves grow with the subtree, and tightening the top gate costs about as much as re-encrypting |
+| KeyGen, Decrypt | linear in attributes (about 1.1 s to decrypt with 100 attributes) | linear (125 ms to decrypt with 50 attributes) |
+
+The absolute times are not comparable (different curve, language and hardware). The **ratios and
+shapes agree**, which is what supports the result. The paper compares its single-file scheme with
+BSW07 only for KeyGen, Encrypt and Decrypt; the file-hierarchy comparison and the extension
+comparison are against "separated encryption" and "encryption without extension", as here.
 
 ## 5. Threats to validity
 
@@ -125,7 +141,7 @@ the two schemes, because the key format is BSW07's.
 
 * Implemented **EH-CP-ABE** (IEEE TIFS 2022) on BLS12-381 pairings in Python: hierarchical
   encryption of k related files under one access tree, with AES-256-GCM hybrid encryption and an
-  85-test security suite (collusion, tampering, malleability, invalid-point attacks).
+  88-test security suite (collusion, tampering, malleability, invalid-point attacks).
 * Encrypting **10 hierarchical files in one ciphertext was 4.5× faster and 82.6% smaller** than
   per-file BSW07 CP-ABE, and decryption was **5.4× faster**.
 * **Policy extension added a new access level in 2.5 ms without changing any existing ciphertext

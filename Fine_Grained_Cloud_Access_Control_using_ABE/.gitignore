@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 demo/cloud_storage/
 *.egg-info/
+docs/papers/P1_*.pdf
