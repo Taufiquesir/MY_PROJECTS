@@ -1,212 +1,180 @@
-# Design notes: EH-CP-ABE implementation (Phase 1 deliverable)
+# Design notes
 
-This document is the **specification** the code follows. Every equation below appears in code,
-and the file and function are named next to it.
+This file explains how the scheme is built. Every formula here is also in the code. The file name is given next to it.
 
-Notation: `e : G1 × G2 → GT` is the optimal Ate pairing on **BLS12-381**, a *Type-3*
-(asymmetric) pairing. `r` is the prime group order (255 bits), `Zr` is the integers mod `r`,
-`g1` and `g2` are fixed generators, and `H : {0,1}* → G2` is RFC 9380 hash-to-curve (a random
-oracle). Exponents are written `g^x`, which in code is `group.g1_mul(g1, x)`.
+**Words used:**
+
+- `e : G1 x G2 -> GT` is the *pairing*. It is a special maths function. We use the BLS12-381 curve.
+- `r` is a big prime number (255 bits). All secret numbers are "mod r" (they wrap around at r).
+- `g1` and `g2` are fixed starting points on the curve.
+- `H(name)` turns an attribute name into a curve point (RFC 9380 hash-to-curve).
+- `g^x` means "multiply the point g by the number x". In code this is `group.g1_mul(g1, x)`.
 
 ---
 
-## 1. Entities (system model)
+## 1. Who does what
 
 ```
-                ┌──────────────────────┐
-                │  Attribute Authority │  Setup() → PK, MSK   (MSK never leaves)
-                │        (AA)          │  KeyGen(MSK, S) → SK_user
-                └─────────┬────────────┘
-             PK (public)  │  SK over a secure channel
-        ┌─────────────────┼──────────────────────────────┐
-        ▼                 ▼                              ▼
- ┌─────────────┐   ┌──────────────┐  download CT  ┌──────────────┐
- │ Data Owner  │──▶│ Cloud Server │──────────────▶│    Users     │
- │ Encrypt /   │CT │ (honest but  │               │ Decrypt with │
- │ Extend      │   │  curious)    │               │ their SK     │
- └─────────────┘   └──────────────┘               └──────────────┘
-   keeps OwnerState (private)
+              +---------------------+
+              | Attribute Authority |  Setup() -> PK, MSK      (MSK stays secret)
+              |        (AA)         |  KeyGen(MSK, attributes) -> user key SK
+              +----------+----------+
+        PK is public      |  SK goes to each user in secret
+      +-------------------+--------------------------+
+      v                   v                          v
++-------------+    +--------------+  download   +-------------+
+| Data Owner  |--->| Cloud Server |------------>|    Users    |
+| Encrypt     | CT | (stores only | ciphertext  | Decrypt with|
+| Extend      |    |  locked data)|             | their SK    |
++-------------+    +--------------+             +-------------+
+  keeps the private "owner state"
 ```
 
-| Entity | Trusted? | Holds | Does |
-|--------|----------|-------|------|
-| Attribute Authority (AA) | Fully trusted | `MSK` | Issues user keys tied to attribute sets |
-| Data Owner (DO) | Trusted for its own data | `PK`, `OwnerState` per ciphertext | Encrypts hierarchical files and extends policies |
-| Cloud Server (CS) | Honest but curious: stores faithfully, but reads everything it can | Ciphertexts only | Storage and download. **Never sees plaintext or keys.** |
-| User | Untrusted, and may collude with other users | `SK` for an attribute set | Decrypts every level its attributes allow |
+| Who | Trusted? | Holds | Does |
+|---|---|---|---|
+| Attribute Authority | fully trusted | `MSK` (main secret) | makes user keys |
+| Data Owner | trusted for its own data | `PK` and the owner state | locks files, adds new levels |
+| Cloud Server | honest but curious: stores data, tries to read it | only locked data | stores and serves data. **Never sees plain files or keys.** |
+| User | not trusted, may team up with others | `SK` for some attributes | opens every level its attributes allow |
 
-## 2. Demo hierarchy (hospital record, 3 levels)
+## 2. The demo example (hospital, 3 levels)
 
-```
- Level         File                     Who may read it (effective policy)
- ───────────── ──────────────────────── ───────────────────────────────────────────
- L1 full       full_record (most secret) (doctor or nurse) and cardiology and senior
- L2 report     diagnosis report          (doctor or nurse) and cardiology
- L3 summary    discharge summary         doctor or nurse
-```
+| Level | File | Who can read it |
+|---|---|---|
+| full | full record (most secret) | (doctor or nurse) and cardiology and senior |
+| report | diagnosis report | (doctor or nurse) and cardiology |
+| summary | discharge summary | doctor or nurse |
 
-The **integrated access tree** has one node per gate. The *transport nodes*, marked `@label`,
-are the nodes where a level's sub-policy is complete:
+All three levels are in **one tree**. A node marked `@name` is a **transport node**. It is the place where one level's rule is complete.
 
 ```
-                 @full  AND(2/2)
-                 ┌──────┴────────────┐
-           @report AND(2/2)        senior
-           ┌──────┴──────┐
-     @summary OR(1/2)  cardiology
-       ┌───┴───┐
+                 @full  AND
+                 +--------+-----------+
+           @report AND              senior
+           +------+-------+
+     @summary OR          cardiology
+       +---+---+
     doctor   nurse
 ```
 
-Policy-string syntax (parsed by [`policy.py`](../src/ehcpabe/policy.py)):
+Rule text for this tree (read by [policy.py](../src/ehcpabe/policy.py)):
 
 ```
 @full( @report( @summary(doctor or nurse) and cardiology ) and senior )
 ```
 
-## 3. Algorithms
+## 3. The algorithms
 
-### 3.1 Setup (AA), in [`authority.py`](../src/ehcpabe/authority.py) `setup()`
+### 3.1 Setup (authority) - `authority.py`, `setup()`
 ```
-α, β ← Zr*
-PK  = ( g1, g2, h = g1^β, Y = e(g1, g2)^α )
-MSK = ( α, β )
+pick random numbers alpha, beta
+PK  = ( h = g1^beta ,  g1^alpha )
+MSK = ( alpha , beta )
 ```
 
-### 3.2 KeyGen (AA), in `authority.py` `keygen(pk, msk, S)`
+### 3.2 KeyGen (authority) - `authority.py`, `keygen(pk, msk, S)`
 ```
-r ← Zr
-D = g2^((α + r)/β)                       ∈ G2
-for each attribute j ∈ S:  r_j ← Zr
-    D_j  = g2^r · H(j)^(r_j)             ∈ G2
-    D'_j = g1^(r_j)                      ∈ G1
-SK = ( S, D, {D_j, D'_j} )
+pick a random r                          (new for every user)
+D = g2^((alpha + r) / beta)
+for each attribute j in S:
+    pick a random r_j
+    D_j  = g2^r * H(j)^(r_j)
+    D'_j = g1^(r_j)
+SK = ( S, D, all D_j and D'_j )
 ```
-`r` is fresh **per user**. That is the anti-collusion mechanism (§5.3).
+The number `r` is new for each user. This is what stops users from joining keys (see 5.3).
 
-### 3.3 Hierarchical Encrypt (DO), in [`encrypt.py`](../src/ehcpabe/encrypt.py)
-Input: the integrated tree `T` with transport nodes `tx_1 … tx_k` and files `M_1 … M_k`.
+### 3.3 Encrypt (data owner) - `encrypt.py`
+Input: one tree with transport nodes, and one file per transport node.
 
-1. **Share a secret down the tree** (Shamir sharing at every gate, as in BSW07). The root gets a
-   random polynomial `q_R` of degree `t_R − 1`. Each child `c` gets
-   `q_c(0) = q_parent(index(c))`, with its other coefficients random.
-2. **Leaf components** (computed **once** and **shared by all levels**, which is the FH-CP-ABE
-   saving):
-   `C_y = g1^(q_y(0)) ∈ G1`, `C'_y = H(att(y))^(q_y(0)) ∈ G2`.
-3. **Level components**, for each level `i`, where `s_i = q_{tx_i}(0)`:
+1. **Split a secret down the tree.** Each gate gets a random polynomial. A gate that needs `t` of `n` children gets a polynomial of degree `t-1`. The root's secret is random. Child number `i` gets the value `q_parent(i)` as its own secret.
+2. **Lock pieces for each attribute (leaf).** Make them **once**. **All levels share them.**
+   `C_y = g1^(q_y(0))` and `C'_y = H(attribute)^(q_y(0))`
+3. **Lock data for each level `i`.** Let `s_i` be the secret of that level's transport node.
    ```
-   C_i  = h^(s_i) = g1^(β s_i)                                 ∈ G1
-   Z_i  = Y^(s_i) = e(g1,g2)^(α s_i)                           ∈ GT  (never stored)
-   KEK_i = HKDF-SHA256(ikm = Z_i, salt = ct_id,
-                       info = "EHCPABE/v1/kek" ‖ label_i ‖ C_i)
-   DEK_i ← random 256-bit key
-   W_i  = AES-GCM(KEK_i, DEK_i,  aad = ct_id ‖ label_i ‖ "wrap")   (the wrapped DEK)
-   B_i  = AES-GCM(DEK_i, M_i,    aad = ct_id ‖ label_i ‖ "body")   (the file body)
+   C_i   = h^(s_i)
+   Z_i   = Y^(s_i)           (Y = e(g1,g2)^alpha. Never stored.)
+   KEK_i = HKDF-SHA256( Z_i, salt = ct_id, info = "EHCPABE/v1/kek" + label + C_i )
+   DEK_i = a new random 256-bit key
+   W_i   = AES-GCM( KEK_i, DEK_i )     the locked file key
+   B_i   = AES-GCM( DEK_i, file_i )    the locked file
    ```
-4. Output `CT = (ct_id, T, {C_y, C'_y}, {label_i: C_i, W_i, B_i})` to the cloud, and the private
-   `OwnerState = (all polynomials, all DEKs)` to the owner, which is needed later for extension.
+4. **Output.** The locked package `CT` goes to the cloud. The **owner state** (all polynomials and all `DEK`s) stays with the owner. The owner needs it to extend the package later.
 
-The **KEM/DEM split** (pairing-based key → random DEK → file) is what makes "minor updates"
-cheap. A policy change only re-wraps a 32-byte DEK and never touches the file body.
+Why two keys (`KEK` and `DEK`)? To change a policy later we only re-lock a small 32-byte `DEK`. We never touch the big file.
 
-### 3.4 Decrypt (User), in [`decrypt.py`](../src/ehcpabe/decrypt.py)
-* **Leaf** `y` with `att(y) = j ∈ S`:
-  `F_y = e(C_y, D_j) · e(−D'_j, C'_y) = e(g1,g2)^(r·q_y(0))`. This is one multi-pairing; the
-  negation replaces a GT division.
-* **Gate** `x` (bottom-up): if at least `t_x` children are known, Lagrange-interpolate in the
-  exponent: `F_x = Π F_z^(Δ_{i,S}(0)) = e(g1,g2)^(r·q_x(0))`.
-* **Top-down derivation:** if a gate is *fully determined* (it has `t_x` known points), its
-  polynomial can be evaluated at any child index. Children it did not satisfy directly then
-  become known too. This is the *hierarchy* property: whoever satisfies a higher level gets the
-  lower levels below it. The code models exactly this, so a test can compare "what the code can
-  decrypt" with "what the math allows".
-* **Level key:** `e(C_i, D) / F_{tx_i} = e(g1,g2)^(s_i(α+r)) / e(g1,g2)^(r s_i) = e(g1,g2)^(α s_i) = Z_i`.
-  Then `KEK_i → DEK_i → M_i`. A failure of either AES-GCM tag raises `IntegrityError`.
+### 3.4 Decrypt (user) - `decrypt.py`
 
-### 3.5 Extension (DO), in [`extend.py`](../src/ehcpabe/extend.py)
-These operations are why the owner keeps `OwnerState`.
+- **At a leaf** where the user has the attribute: `e(C_y, D_j) * e(-D'_j, C'_y) = e(g1,g2)^(r * q_y(0))`. The `H(attribute)` parts cancel. This is one multi-pairing.
+- **At a gate:** if the user knows at least `t` children, join them with Lagrange interpolation "in the exponent". The result is `e(g1,g2)^(r * q_x(0))`.
+- **Going down:** if a gate is fully known, we can compute its children too. So a user who can open a higher level also gets the levels below it.
+- **At a level:** `e(C_i, D) / e(g1,g2)^(r * s_i) = e(g1,g2)^(alpha * s_i) = Z_i`. Then `Z_i -> KEK_i -> DEK_i -> file`. If an AES-GCM check fails, the code raises `IntegrityError`.
 
-| Operation | Paper term | What changes in the cloud ciphertext | Old components touched |
-|-----------|-----------|--------------------------------------|------------------------|
-| `extend_external(ct, state, extra_policy, label, file)` | **External extension** | A new root `AND(old_root, extra)` is placed *above* the tree. The new level gets `C_new, W_new, B_new` and leaf components for `extra` only. | **None** (byte-for-byte identical) |
-| `extend_internal_attach(ct, state, node_id, label, file)` | **Internal extension (no update)** | An *existing* internal node becomes a new transport node. Only `C_x, W, B` are appended. | **None** |
-| `extend_internal_graft(..., tighten=False)` | **Internal extension (no update)** | A new subtree is added under gate `x`, keeping `x`'s polynomial (`t` of `n` becomes `t` of `n+1`). The new child's share is `q_x(n+1)`. New leaves and optionally a new level are appended. | **None** |
-| `extend_internal_graft(..., tighten=True)` | **Internal extension (minor update)** | Gate `x` becomes `(t+1)` of `(n+1)`. `x` is re-shared with the **same** `q_x(0)`, so nothing above `x` changes. Only leaves under `x` and levels inside `x`'s subtree are refreshed (DEKs are re-wrapped, file bodies untouched). | Only `x`'s subtree |
+### 3.5 Extension (data owner) - `extend.py`
 
-**Why external extension must be AND:** if the new root were `OR(old_root, X)` (or any `t`-of-`n`
-where `old_root` is not mandatory), a user satisfying only `X` would fully determine the new
-root's polynomial and evaluate it at `index(old_root)`. That gives `s_old`, which **leaks the old,
-more secret level.** The code refuses this with `ExtensionError`. A test checks the refusal, and a
-second test confirms the leak would really happen with a hand-built OR.
+| Operation | Paper name | What changes in the cloud | Old pieces touched |
+|---|---|---|---|
+| `extend_external` | External extension | New AND root above the old tree. New level and new leaf pieces are added. | none |
+| `extend_internal_attach` | Internal extension, no update | An old node becomes a new level. Only `C`, `W`, `B` are added. | none |
+| `extend_internal_graft`, `tighten=False` | Internal extension, no update | A new branch is added under a gate (`t of n` becomes `t of n+1`). | none |
+| `extend_internal_graft`, `tighten=True` | Internal extension, small update | A gate becomes `t+1 of n+1`. Leaves and levels under that gate are renewed. File data is not locked again. | only under that gate |
 
-## 4. Security goals and how each one is tested
+**Why external extension must use AND.** If the new root were OR, the new root and the old root would get the same secret. Anyone who meets only the new branch could then read the old, more secret level. The code refuses this. One test checks the refusal. Another test shows the leak really happens when you build the OR by hand.
 
-| Goal | Mechanism | Test |
-|------|-----------|------|
-| Correctness | Lagrange interpolation in the exponent | `tests/test_correctness.py` |
-| Fine-grained confidentiality | Without a satisfying set, `e(g,g)^(r s)` cannot be removed | unauthorised-user tests |
-| Collusion resistance | Per-user `r` inside `D` and each `D_j` | Frankenstein-key test (keys from 2 users) |
-| Integrity / CCA intuition | AES-GCM on both the DEK wrap and the body; HKDF bound to `ct_id`, `label` and `C_i` | Bit-flip tests on every component type |
-| Extension safety | No old component changes; AND-only external extension | `tests/test_extend.py` |
-| Invalid-point attacks | Subgroup-checked deserialization of G1 and G2 points | Malformed-point test |
+**Why some rules are refused.** A gate with `t < n` gives all its children's secrets to anyone who meets that gate through other children. If a level sits under such a gate, people outside its own rule could read it. `derived_access_risks()` finds these trees. `encrypt()` and the extensions refuse them unless you pass `allow_derived_access=True`.
+
+## 4. Safety goals and tests
+
+| Goal | How | Test file |
+|---|---|---|
+| Correct access | Lagrange joining in the exponent | `test_correctness.py` |
+| Only the right users read | the blinding value cannot be removed without the attributes | wrong-user tests |
+| Users cannot join keys | a new random `r` in every key | joined-keys test |
+| Changed data is caught | AES-GCM on both the file key and the file. HKDF is tied to `ct_id`, the label and `C_i`. | bit-flip tests |
+| Safe extension | old pieces never change. External root is AND only. | `test_extend.py` |
+| Bad points rejected | every point is checked when loaded | bad-point test |
 
 ## 5. Security notes
 
-1. **CBDH assumption:** given `g, g^a, g^b, g^c`, computing `e(g,g)^(abc)` is hard. BSW07's proof
-   is in the generic group model; the paper (P1, Theorem 1) proves IND-CCA in the ROM under CBDH,
-   assuming the symmetric cipher `(E, D)` is IND-CCA.
-2. **CCA in this code:** the pairing part is CPA (as in BSW07 and FH-CP-ABE). Integrity comes from
-   **AEAD on top of a KDF that is a random oracle bound to the ciphertext identity**. That is the
-   practical ECIES/hybrid pattern: any tampering with a component the decryptor uses changes the
-   derived key and the GCM tag fails. It is **not** a re-implementation of P1's formal IND-CCA
-   proof. P1's KEM masks a random `R̂ ∈ GT` and derives `K = H2(C1‖C2‖R̂)`; this code derives its key
-   from `Y^s` instead (see §6.1), so P1's Theorem 1 is not claimed for this code.
-3. **Collusion:** keys from Alice (`r_A`) and Bob (`r_B`) give leaf values `e(g,g)^(r_A q_1)` and
-   `e(g,g)^(r_B q_2)`. Interpolating mixes `r_A` and `r_B`, so the result matches neither user's
-   `e(C, D)` blinding.
-4. **Not solved (as in the paper):** user revocation, hidden policies (the tree is public), and the
-   key-escrow problem (the AA can decrypt everything).
+1. **CBDH assumption.** Given `g, g^a, g^b, g^c`, it is hard to compute `e(g,g)^(abc)`. The paper proves its scheme is IND-CCA secure (in the random oracle model) under this assumption. It also needs the symmetric cipher to be IND-CCA (Theorem 1).
+2. **What this code gives.** The pairing part is CPA secure, like BSW07. Changed data is caught by AES-GCM and by a key that is tied to the package. This is a practical protection. It is **not** the paper's proof. The paper hides a random group element `R'` and hashes `C1, C2, R'` to get the key. This code hashes `Y^s` directly. So the paper's Theorem 1 is not claimed here (see 6.1).
+3. **Joined keys.** Alice has `r_A` and Bob has `r_B`. Joining their pieces mixes `r_A` and `r_B`. The result matches neither person's blinding value, so the key that comes out is wrong and AES-GCM rejects it.
+4. **Not solved (same as the paper):** removing a user (revocation), hiding the rule, and the authority being able to open everything.
 
-## 6. Paper vs this implementation (checked against the full text of Xiao et al. 2022)
+## 6. The paper and this code (checked against the full text of Xiao et al. 2022)
 
-The full paper was read after the first version of this code was written. Everything in §1–§5 was
-then compared with Section IV of the paper. Result: **the hierarchy idea, the tree and polynomial
-construction (the paper's Eq. 1), external extension, and internal extension Cases 1 and 2 all
-match.** The differences are listed here, each with the reason.
+I read the full paper after writing the first version, and compared it with section IV. **The hierarchy idea, the tree and polynomial method, external extension, and both internal extension cases match.** The differences are below, each with a reason.
 
-### 6.1 Differences in the cryptographic equations
+### 6.1 Differences in the equations
 
-| | Paper (symmetric pairing, `G0`) | This code (Type-3, BLS12-381) | Why |
+| Part | Paper (one group `G0`) | This code (two groups, BLS12-381) | Reason |
 |---|---|---|---|
-| Public parameters | `g, h = g^β, e(g,g)^α, H1, H2, (E,D)` | `h1 = g1^β, g1^α` (so `Y = e(g1^α, g2)`) | The Rust binding cannot rebuild a GT element from bytes, so `Y` is derived on load. |
-| Master key | `{β, g^α}` | `{α, β}` | Equivalent: both let the authority form the key. |
-| KeyGen | `D = g^α h^r`, `D_i = g^r H1(i)^{r_i}`, `D'_i = h^{r_i}` | `D = g2^((α+r)/β)`, `D_j = g2^r H(j)^{r_j}`, `D'_j = g1^{r_j}` | **BSW07's key form instead of the paper's.** Both give per-user randomness `r` and the same collusion argument. Keeping BSW07's form lets the baseline use identical keys, so the comparison is fair. |
-| Leaf ciphertext | `C_y = h^{q_y(0)}`, `C'_y = H1(att(y))^{q_y(0)}` | `C_y = g1^{q_y(0)}`, `C'_y = H(att)^{q_y(0)}` | Follows from the key form above. |
-| Leaf decryption | `e(D_i, C_y)/e(D'_i, C'_y) = e(g,g)^{rβ q}` | `e(C_y, D_j)·e(-D'_j, C'_y) = e(g1,g2)^{r q}` | Same cancellation of `H(att)`. |
-| Node ciphertext | `C1 = R̂·e(g,g)^{ασ}`, `C2 = g^σ`, `C3 = E_K(M)`, `K = H2(C1‖C2‖R̂)` with a random `R̂ ∈ GT` | `C_i = h^{s}`, key `K = HKDF(Y^s; salt = ct_id, info = label ‖ C_i)` wraps a random DEK; `body = AES-GCM(DEK, M)` | Storing `R̂ ∈ GT` needs GT (de)serialisation, which the arkworks binding lacks. The hashed-key KEM is the standard equivalent. It also makes a ciphertext about 500 bytes smaller per level and lets a minor update re-wrap 32 bytes instead of re-encrypting the file. |
-| Hash `H2` | random oracle over `C1‖C2‖R̂` | HKDF-SHA256 over `Y^s`, bound to ciphertext id, level label and `C_i` | The random-oracle role is the same. |
-| Symmetric layer | `(E, D)` must be IND-CCA | AES-256-GCM (an AEAD, which is IND-CCA) | Matches the paper's Theorem 1 requirement. |
+| Public values | `g, h = g^beta, e(g,g)^alpha, H1, H2, (E,D)` | `h = g1^beta`, `g1^alpha` (and `Y = e(g1^alpha, g2)` is computed when loading) | The Rust library cannot load a GT value from bytes. |
+| Main secret | `{beta, g^alpha}` | `{alpha, beta}` | Same power: both can make user keys. |
+| User key | `D = g^alpha h^r`, `D_i = g^r H1(i)^(r_i)`, `D'_i = h^(r_i)` | `D = g2^((alpha+r)/beta)`, `D_j = g2^r H(j)^(r_j)`, `D'_j = g1^(r_j)` | **I use the BSW07 key form.** Both forms put a new random `r` in each key. Using BSW07 keys lets the comparison scheme use the same keys, so the test is fair. |
+| Leaf lock data | `C_y = h^(q_y(0))`, `C'_y = H1(att)^(q_y(0))` | `C_y = g1^(q_y(0))`, `C'_y = H(att)^(q_y(0))` | Follows from the key form. |
+| Leaf open | `e(D_i, C_y) / e(D'_i, C'_y) = e(g,g)^(r*beta*q)` | `e(C_y, D_j) * e(-D'_j, C'_y) = e(g1,g2)^(r*q)` | Same cancelling of `H(att)`. |
+| Level lock data | `C1 = R' * e(g,g)^(alpha*sigma)`, `C2 = g^sigma`, `C3 = E_K(M)`, `K = H2(C1, C2, R')` for a random `R'` in GT | `C_i = h^s`, key `K = HKDF(Y^s, ct_id, label, C_i)` locks a random file key `DEK`, and `file = AES-GCM(DEK, M)` | Saving `R'` needs saving a GT value, which the library cannot do. Hashing the value directly is a standard equal idea. It also saves about 500 bytes per level. |
+| File cipher `(E,D)` | must be IND-CCA | AES-256-GCM (an AEAD, which is IND-CCA) | Matches what Theorem 1 needs. |
 
-**Security statement.** The paper proves IND-CCA in the random oracle model under the **CBDH**
-assumption, assuming `(E, D)` is IND-CCA (Theorem 1). This code uses a different (hashed) KEM
-instantiation, so **that proof is not claimed for this code**. The AEAD layer, the KDF binding and the tests give
-practical tamper-resistance (see §4–§5), not a proof.
+**Security claim.** The paper proves IND-CCA under CBDH. This code uses a slightly different (hashed) key step, so **the proof is not claimed for this code.** The tests give practical protection, not a proof.
 
-### 6.2 Differences in the algorithms
+### 6.2 Differences in the steps
 
-| Topic | Paper | This code | Why / consequence |
+| Topic | Paper | This code | Reason or result |
 |---|---|---|---|
-| **What the owner keeps** | Only `σ_x = q_x(0)` of each non-leaf node, AES-encrypted and stored in the cloud as `C_σ` | The full polynomial of every node and every DEK (`OwnerState`). It can be sealed with a key and stored in the cloud: `OwnerState.seal / unseal` | **A gap in the paper:** internal extension **Case 1** needs `q_P(0) = q_C(num_C+1)`, which needs the whole polynomial `q_C`, not only `σ_C`. Keeping the polynomials fixes this. |
-| **External extension root** | New root `R` with any threshold `k_R`, and `q_R` fixed by `k_R` points including `(index(A), σ_A)` | Only `k_R = n` (AND). Extra branches can be added in one call as an `and` policy | With `k_R < n`, users who satisfy `k_R` of the *new* branches (not `A`) recover `q_R` and so `q_R(index(A)) = σ_A`, the old top level. `test_external_or_is_refused_and_would_really_leak` shows it. |
-| **Decrypt** | `DecNode` on the subtree of the wanted level only | Same, **plus** top-down derivation (a determined gate yields its children's secrets) | The mathematics allows derivation, so the implementation computes everything the mathematics allows, and `encrypt` and the extensions **refuse trees where derivation exceeds the written policy** (`derived_access_risks`: a level must have only AND gates above it). On accepted trees the two behaviours are identical. |
-| **Internal Case 1** (add a branch, same `k_C`) | Polynomials of `T_C` unchanged, new subtree gets `q_P(0) = q_C(n+1)` | Same (`extend_internal_graft(tighten=False)`) | Matches. It *broadens* access, so the linter refuses it when levels sit under the gate unless `allow_derived_access=True`. |
-| **Internal Case 2** (`k_C → k_C+1`) | `σ_C` kept; every polynomial in `T_C` redefined; **every** affected node's `C1, C2, C3 = E_K(M)` recomputed, **so the file data is re-encrypted** | Same polynomial handling; each affected level gets a new `C_i` and **only its DEK is re-wrapped**; file bodies are untouched | An improvement from the KEM/DEM split. |
-| Efficiency claim | Case 2 cost grows with the number of updated attributes (their Fig. 15) | Same behaviour (see `extension.csv`: leaves refreshed grows with subtree size) | Matches. |
+| **What the owner keeps** | Only the secret `sigma_x = q_x(0)` of each non-leaf node. It is AES-locked and stored in the cloud as `C_sigma`. | All polynomials and all `DEK`s (`OwnerState`). It can be locked with a key and stored in the cloud (`seal`, `unseal`). | **A gap in the paper.** Internal extension case 1 needs `q_P(0) = q_C(n+1)`. That needs the **whole** polynomial `q_C`, not just `sigma_C`. |
+| **New root in external extension** | Any threshold `k_R` | AND only (`k_R = n`) | With `k_R < n`, users who meet `k_R` of the new branches (without the old root) can get `sigma_A`, the old top level. `test_external_or_is_refused_and_would_really_leak` shows this. |
+| **Open** | `DecNode` on the subtree of the wanted level only | Same, **and also** going down from a known gate | The maths allows going down, so the code computes all that the maths allows. `encrypt` and the extensions **refuse trees where this gives more than the written rule** (`derived_access_risks`). On accepted trees both behave the same. |
+| **Internal case 1** (add a branch, same `k_C`) | Old polynomials stay. New subtree gets `q_P(0) = q_C(n+1)`. | Same (`tighten=False`) | Matches. It *widens* access, so it is refused when levels sit under that gate, unless `allow_derived_access=True`. |
+| **Internal case 2** (`k_C` becomes `k_C+1`) | `sigma_C` kept. All polynomials under C are renewed. Every renewed node's `C1, C2, C3 = E_K(M)` is recomputed, **so the file data is locked again.** | Same polynomial steps. Each renewed level gets a new `C_i`. **Only its small `DEK` is re-locked.** File data is not touched. | An improvement, thanks to the two-key design. |
+| **Cost of case 2** | grows with the number of renewed attributes (paper Fig. 15) | Same shape (`extension.csv`) | Matches. |
 
 ### 6.3 Other choices
-| Decision | Choice | Reason |
+
+| Choice | What I did | Reason |
 |---|---|---|
-| Pairing | BLS12-381 (≈128-bit). The paper used JPBC Type A with a 160-bit group order (test level) | Modern security level, fast library. |
-| Tree vs LSSS | Access tree with threshold gates | The paper builds on BSW07's tree. |
-| GT exponentiation | 4-bit fixed-window square-and-multiply | The binding has no `GT ** scalar`. About 1.5 ms each. |
-| Public `g1^α` | Published instead of `Y`, with `Y = e(g1^α, g2)` computed on load. Argument (not a formal proof): forging a key needs `g2^α`, and in a Type-3 pairing nobody can move `g1^α` to G2. The paper's own `MSK = {β, g^α}` likewise keeps `g^α` secret. | The binding cannot serialise GT. |
+| Curve | BLS12-381 (about 128-bit security). The paper used a 160-bit test curve (JPBC Type A). | Modern and fast. |
+| Tree or matrix | Tree with threshold gates | The paper builds on the BSW07 tree. |
+| Powers in GT | 4-bit window square-and-multiply | The library has no `GT ** number`. It costs about 1.5 ms. |
+| Public `g1^alpha` | Published, and `Y = e(g1^alpha, g2)` is computed when loading. Reason (not a full proof): forging a key needs `g2^alpha`, and nobody can move `g1^alpha` into G2. The paper also keeps `g^alpha` secret in its `MSK`. | The library cannot save a GT value. |

@@ -1,148 +1,120 @@
-# Evaluation report: EH-CP-ABE vs per-file BSW07 CP-ABE
+# Test report: EH-CP-ABE compared with one BSW07 lock per file
 
-## 1. Setup of the experiments
+## 1. How the tests were done
 
 | Item | Value |
-|------|-------|
-| Machine | AMD Ryzen 5 5500U (laptop), Linux, Python 3.12.3 |
-| Pairing | BLS12-381 (≈128-bit security), `py_arkworks_bls12381` 0.5 (Rust) |
-| Symmetric | AES-256-GCM, HKDF-SHA256 (`cryptography`) |
-| Repetitions | Every point is the **mean of 5 runs**; the standard deviation is in the CSVs and shown as error bars |
-| File size | 1 KiB per level, so the ABE cost dominates (the AES cost is identical for both schemes) |
-| Baseline | BSW07 on the **same** backend, hash and AEAD layer: one independent ciphertext per file, each under that file's full policy |
-| Reproduce | `make report` (≈30 s) → `bench/results/` |
+|---|---|
+| Computer | AMD Ryzen 5 5500U laptop, Linux, Python 3.12.3 |
+| Maths library | BLS12-381 curve, `py_arkworks_bls12381` (fast, written in Rust) |
+| File locking | AES-256-GCM and HKDF-SHA256 |
+| Repeats | Every point is the **average of 5 runs**. Error bars show the spread. |
+| File size | 1 KiB per level. Small files let the scheme's own cost show clearly. |
+| Comparison | BSW07 with the **same** library and the same file locking. One separate lock for each file. |
+| Run it again | `make report` (about 30 seconds). Results go to `bench/results/`. |
 
-**Workload (nested hierarchy).** The lowest level is protected by an AND of 10 base attributes.
-Each higher level adds one more attribute:
+**Test rule (a nested chain).** The lowest level needs 10 attributes joined by AND. Each higher level adds one more attribute:
 
 ```
-@l1( @l2( @l3( a0 and … and a9 ) and x2 ) and x1 )        (k = 3)
+@l1( @l2( @l3( a0 and ... and a9 ) and x2 ) and x1 )        (this is k = 3)
 ```
 
-So EH-CP-ABE stores `10 + (k-1)` leaves, while the baseline stores
-`Σ_i (10 + i - 1) = 10k + k(k-1)/2` leaves (each file repeats the policy of the levels below it).
+- This project keeps `10 + (k-1)` lock pieces.
+- The normal method keeps `10k + k(k-1)/2` pieces, because each file repeats the lower rule.
 
-## 2. Cost model (why the numbers look the way they do)
+## 2. Why the numbers look like this
 
-| Operation | EH-CP-ABE | BSW07 × k files |
-|-----------|-----------|-----------------|
-| Encrypt | `2·L` exponentiations for the shared leaves + `k·(1 G1 exp + 1 GT exp)` | `2·Σ L_i` + `k·(1 G1 exp + 1 GT exp)` |
-| Decrypt (top user) | 2 pairings per *distinct* leaf (memoised) + interpolation + `k` pairings | 2 pairings per leaf **of every file**, so shared leaves are paired again and again |
-| Ciphertext | `L·(48+96)` B + `k·(48+60)` B | `Σ L_i·(48+96)` B + `k·(48+60)` B |
-
-Leaves dominate everything, which is why the gain grows with the number of levels.
+Almost all the cost comes from the lock pieces for attributes. This project makes each piece **once**. The normal method makes the same piece again for every file. So the gap grows as the number of levels grows.
 
 ## 3. Results
 
-### 3.1 Varying the number of hierarchy levels k (Figure: `enc_vs_levels.png`, `dec_vs_levels.png`, `size_vs_levels.png`)
+### 3.1 Changing the number of levels (k)
 
-| k | leaves EH / BSW | Enc EH | Enc BSW | speed-up | Dec EH | Dec BSW | speed-up | Size EH | Size BSW | saved |
+| k | pieces (ours / BSW07) | Lock: ours | Lock: BSW07 | faster | Open: ours | Open: BSW07 | faster | Size: ours | Size: BSW07 | smaller |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 10 / 10 | 10.6 ms | 10.0 ms | 0.95× | 24.5 ms | 24.4 ms | 1.00× | 1548 B | 1548 B | 0.0% |
-| 2 | 11 / 21 | 11.9 | 20.0 | 1.68× | 29.6 | 57.1 | 1.93× | 1800 | 3240 | 44.4% |
-| 3 | 12 / 33 | 14.2 | 31.2 | 2.19× | 34.6 | 84.9 | 2.45× | 2052 | 5076 | 59.6% |
-| 5 | 14 / 60 | 20.9 | 56.9 | 2.72× | 45.0 | 149.7 | 3.33× | 2556 | 9180 | 72.2% |
-| 7 | 16 / 91 | 23.4 | 84.6 | 3.61× | 55.9 | 233.7 | 4.18× | 3060 | 13860 | 77.9% |
-| 10 | 19 / 145 | **30.0** | 135.5 | **4.51×** | **73.9** | 401.8 | **5.43×** | **3816** | 21960 | **82.6%** |
+| 1 | 10 / 10 | 10.6 ms | 10.0 ms | 0.95x | 24.5 ms | 24.4 ms | 1.00x | 1548 B | 1548 B | 0.0% |
+| 2 | 11 / 21 | 11.9 | 20.0 | 1.68x | 29.6 | 57.1 | 1.93x | 1800 | 3240 | 44.4% |
+| 3 | 12 / 33 | 14.2 | 31.2 | 2.19x | 34.6 | 84.9 | 2.45x | 2052 | 5076 | 59.6% |
+| 5 | 14 / 60 | 20.9 | 56.9 | 2.72x | 45.0 | 149.7 | 3.33x | 2556 | 9180 | 72.2% |
+| 7 | 16 / 91 | 23.4 | 84.6 | 3.61x | 55.9 | 233.7 | 4.18x | 3060 | 13860 | 77.9% |
+| 10 | 19 / 145 | **30.0** | 135.5 | **4.51x** | **73.9** | 401.8 | **5.43x** | **3816** | 21960 | **82.6%** |
 
 ![](bench/results/enc_vs_levels.png)
 ![](bench/results/dec_vs_levels.png)
 ![](bench/results/size_vs_levels.png)
 
-**Observations.**
-* With **k = 1** the two schemes are identical, as they should be: EH-CP-ABE with one level *is*
-  BSW07. The 0.95× is measurement noise (the std is 1.5 ms).
-* Encryption cost of EH-CP-ABE grows **linearly and slowly** with `k` (one leaf and one level
-  header per level). The baseline grows **quadratically** (each new file re-encodes the whole
-  lower policy).
-* The decryption speed-up (5.4×) is larger than the encryption speed-up (4.5×). The decryptor
-  pairs each shared leaf **once** and reuses the result for every level (memoisation), while the
-  baseline pairs it again for every file.
+What this shows:
 
-### 3.2 Varying the number of policy attributes n (k = 3)
+- With **k = 1** both methods are the same. That is correct, because one level is just BSW07. The 0.95x is only noise.
+- Our lock time grows **slowly**. The normal method grows **fast**, because each new file repeats the whole lower rule.
+- Opening is even faster than locking (5.4x vs 4.5x). The user computes each shared piece **once** and reuses it for every level.
 
-| n | Enc EH | Enc BSW | speed-up | Dec EH | Dec BSW | speed-up | Size EH | Size BSW | saved |
+### 3.2 Changing the number of attributes (n), with 3 levels
+
+| n | Lock: ours | Lock: BSW07 | faster | Open: ours | Open: BSW07 | faster | Size: ours | Size: BSW07 | smaller |
 |---|---|---|---|---|---|---|---|---|---|
-| 5 | 8.5 ms | 14.2 ms | 1.67× | 18.4 ms | 32.9 ms | 1.79× | 1044 B | 2052 B | 49.1% |
-| 10 | 12.6 | 26.7 | 2.12× | 32.2 | 66.8 | 2.08× | 1764 | 4212 | 58.1% |
-| 20 | 20.5 | 50.3 | 2.45× | 56.0 | 137.9 | 2.46× | 3204 | 8532 | 62.4% |
-| 30 | 29.3 | 74.6 | 2.55× | 73.7 | 200.4 | 2.72× | 4644 | 12852 | 63.9% |
-| 40 | 37.5 | 99.3 | 2.65× | 96.7 | 268.9 | 2.78× | 6084 | 17172 | 64.6% |
-| 50 | 44.9 | 124.2 | 2.77× | 125.3 | 339.8 | 2.71× | 7524 | 21492 | 65.0% |
+| 5 | 8.5 ms | 14.2 ms | 1.67x | 18.4 ms | 32.9 ms | 1.79x | 1044 B | 2052 B | 49.1% |
+| 10 | 12.6 | 26.7 | 2.12x | 32.2 | 66.8 | 2.08x | 1764 | 4212 | 58.1% |
+| 20 | 20.5 | 50.3 | 2.45x | 56.0 | 137.9 | 2.46x | 3204 | 8532 | 62.4% |
+| 30 | 29.3 | 74.6 | 2.55x | 73.7 | 200.4 | 2.72x | 4644 | 12852 | 63.9% |
+| 40 | 37.5 | 99.3 | 2.65x | 96.7 | 268.9 | 2.78x | 6084 | 17172 | 64.6% |
+| 50 | 44.9 | 124.2 | 2.77x | 125.3 | 339.8 | 2.71x | 7524 | 21492 | 65.0% |
 
 ![](bench/results/enc_vs_attributes.png)
 
-Both schemes are **linear in n**. With 3 levels the asymptotic ratio approaches 3× (the baseline
-stores the shared base attributes 3 times), and the measured ratio reaches 2.77× at n = 50.
+Both methods grow in a straight line with n. With 3 levels the best possible gain is about 3 times. We reach 2.77 times at n = 50.
 
 ### 3.3 Setup and KeyGen
 
-Setup takes **0.44 ms** (two G1 exponentiations). KeyGen is linear: **5.2 ms for 5 attributes,
-41.4 ms for 50** (≈0.8 ms per attribute: one hash-to-G2, two G2 exponentiations and one G1
-exponentiation). A key is `96 + 144·|S|` bytes (7.3 KB for 50 attributes). Both are identical for
-the two schemes, because the key format is BSW07's.
+- **Setup** takes **0.44 ms**.
+- **KeyGen** grows in a straight line: **5.2 ms for 5 attributes, 41.4 ms for 50 attributes**.
+- A key is `96 + 144 x (number of attributes)` bytes. With 50 attributes that is 7.3 KB.
+- Both methods use the same keys, so these numbers are the same for both.
 
-### 3.4 Extension vs re-encryption (Figure: `extension.png`)
+### 3.4 Adding a file later vs locking everything again
 
-| k existing levels | external extension | re-encrypt everything | speed-up | tighten the top gate (worst case) |
+| k old levels | External extension | Lock everything again | faster | Make the top gate stricter (worst case) |
 |---|---|---|---|---|
-| 1 | 2.48 ms | 11.8 ms | 4.8× | 8.9 ms (10 leaves refreshed) |
-| 5 | 2.43 | 20.9 | 8.6× | 18.1 (14 leaves, 4 DEKs re-wrapped) |
-| 10 | **2.49** | 34.1 | **13.7×** | 30.7 (19 leaves, 9 DEKs re-wrapped) |
+| 1 | 2.48 ms | 11.8 ms | 4.8x | 8.9 ms (10 pieces renewed) |
+| 5 | 2.43 | 20.9 | 8.6x | 18.1 (14 pieces, 4 keys re-locked) |
+| 10 | **2.49** | 34.1 | **13.7x** | 30.7 (19 pieces, 9 keys re-locked) |
 
 ![](bench/results/extension.png)
 
-* **External extension costs a constant ~2.5 ms** regardless of ciphertext size. It touches only
-  the new branch, and `diff_ciphertexts` confirms **0 old components changed** (asserted in
-  `tests/test_extend.py`).
-* **Tightening** costs time proportional to the size of the tightened gate's subtree. The plot
-  shows the *worst case* (tightening the root-most level, whose subtree is the whole tree), which
-  is only slightly cheaper than re-encrypting. Tightening a lower gate is proportionally cheaper,
-  and in **every** case the file bodies are not re-encrypted (only 32-byte DEKs are re-wrapped).
-  For large files that is the dominant saving, which this 1 KiB benchmark does not show.
+- **External extension always takes about 2.5 ms,** however big the old package is. It only builds the new part. `diff_ciphertexts` shows **0 old pieces changed**.
+- **Making a gate stricter** costs time in proportion to the part of the tree under that gate. The graph shows the **worst case** (the top gate, so the whole tree). That is close to locking everything again. A gate lower in the tree costs less.
+- In **every** case the file data is **not** locked again. Only 32-byte keys are re-locked. For big files this is the biggest saving. This test uses 1 KiB files, so it does not show it.
 
-## 4. Security evaluation (test-suite summary)
+## 4. Safety tests
 
-`make test-all`: **88 passed**.
+`make test-all` gives **88 passed**.
 
 | Area | Tests | What is checked |
-|------|-------|-----------------|
-| Correctness | 51 | Parser (10 valid and 16 invalid policies), Shamir and Lagrange, hospital hierarchy for 10 attribute sets, thresholds, top-down hierarchy derivation, 100 random policy/attribute pairs vs the symbolic oracle, JSON round-trips, baseline equivalence |
-| Extension | 14 | Byte-exact "unchanged" checks, repeated extension, AND-only rule (and a demonstration that OR *does* leak), attach, graft broaden/tighten, error cases, mismatched owner state |
-| Security | 23 | Missing attribute, randomised ciphertexts, collusion of 2–3 users (any user's `D`), foreign authority, 10 tampering vectors, level swap, level rename, homomorphic re-randomisation attack, invalid curve points, structural mismatch, pure-Python backend |
-
-## 4b. Comparison with the paper's own evaluation
-
-| | Paper (Xiao et al. 2022) | This work |
 |---|---|---|
-| Implementation | Java, JPBC Type A curve, 160-bit group order, Intel i5 2.3 GHz | Python + Rust, BLS12-381, Ryzen 5 5500U |
-| Workload | 300 KB PDF per file, 1000 runs per point | 1 KiB per file, 5 runs per point |
-| 10 files, separated vs hierarchical encryption | about 23 s vs about 5 s (**about 4.6×**) | 135.5 ms vs 30.0 ms (**4.5×**) |
-| External extension vs encrypting everything | "about 2 s faster" at 50 attributes | constant 2.5 ms vs 12–34 ms (4.8–13.7×) |
-| Internal extension, Case 2 | cost rises with the number of updated attributes; equals full encryption when the whole tree is updated | same shape: refreshed leaves grow with the subtree, and tightening the top gate costs about as much as re-encrypting |
-| KeyGen, Decrypt | linear in attributes (about 1.1 s to decrypt with 100 attributes) | linear (125 ms to decrypt with 50 attributes) |
+| Correct access | 51 | rule reader (10 good and 16 bad rules), secret splitting, hospital access for 10 attribute sets, thresholds, 100 random rules checked against a plain-logic model, save and load, same access as BSW07, refusal of risky rules |
+| Extension | 14 | old data unchanged byte by byte, repeated extension, AND-only rule (and a test showing OR really leaks), attach, graft (broaden or tighten), refusal of risky changes, sealed owner state, error cases |
+| Safety | 23 | missing attribute, random output each time, 2 or 3 users joining keys, key from another authority, 10 ways of changing data, swapped or renamed levels, re-randomising attack, bad curve points, broken structure, the slow pure-Python backend |
 
-The absolute times are not comparable (different curve, language and hardware). The **ratios and
-shapes agree**, which is what supports the result. The paper compares its single-file scheme with
-BSW07 only for KeyGen, Encrypt and Decrypt; the file-hierarchy comparison and the extension
-comparison are against "separated encryption" and "encryption without extension", as here.
+## 4b. Compared with the paper's own tests
 
-## 5. Threats to validity
+| | Paper | This project |
+|---|---|---|
+| Code | Java, JPBC library, 160-bit curve, Intel i5 | Python with Rust maths, BLS12-381, Ryzen 5 |
+| File size and repeats | 300 KB file, 1000 runs | 1 KiB file, 5 runs |
+| 10 files: separate vs together | about 23 s vs about 5 s (**about 4.6x**) | 135.5 ms vs 30.0 ms (**4.5x**) |
+| External extension | "about 2 s faster" at 50 attributes | always 2.5 ms, 4.8 to 13.7 times faster |
+| Internal extension, case 2 | cost grows with the number of renewed attributes | same shape |
+| KeyGen and open | grow in a straight line (about 1.1 s to open with 100 attributes) | grow in a straight line (125 ms with 50 attributes) |
 
-* Python overhead: GT exponentiation is done in Python on top of the Rust group operation
-  (~1.5 ms). Absolute numbers would be lower in C or Rust, but both schemes pay the same per
-  operation, so the **ratios** are the meaningful result.
-* The workload is a strict nested chain (best case for sharing). A hierarchy whose levels share
-  few attributes gains less; with zero sharing, the two schemes are equal.
-* Laptop CPU with frequency scaling: the standard deviations (in the CSVs) are mostly < 3%, with
-  a few outliers in the baseline decrypt runs.
+The times cannot be compared directly (different curve, language, and computer). The **ratios and shapes match.** That is the useful result.
 
-## 6. Resume-ready bullets (real numbers from this report)
+## 5. Things that may limit these results
 
-* Implemented **EH-CP-ABE** (IEEE TIFS 2022) on BLS12-381 pairings in Python: hierarchical
-  encryption of k related files under one access tree, with AES-256-GCM hybrid encryption and an
-  88-test security suite (collusion, tampering, malleability, invalid-point attacks).
-* Encrypting **10 hierarchical files in one ciphertext was 4.5× faster and 82.6% smaller** than
-  per-file BSW07 CP-ABE, and decryption was **5.4× faster**.
-* **Policy extension added a new access level in 2.5 ms without changing any existing ciphertext
-  component** (13.7× faster than re-encrypting a 10-level record).
+- Part of the maths runs in Python on top of Rust. The raw times would be lower in C or Rust. Both methods pay the same price, so the **ratios** still hold.
+- The test rule is a straight chain. That is the best case for sharing. If levels share few attributes, the gain is smaller. With nothing shared, both methods are equal.
+- The laptop speed changes a little. Most spreads are under 3%. A few BSW07 open runs had bigger spikes.
+
+## 6. Resume lines (real numbers)
+
+- Built **EH-CP-ABE** (IEEE TIFS 2022) in Python on BLS12-381. It locks k linked files in one package with AES-256-GCM. It has 88 tests for joined keys, changed data, re-randomising, and bad curve points.
+- Locking **10 linked files in one package was 4.5x faster and 82.6% smaller** than one BSW07 lock per file. Opening was **5.4x faster**.
+- **Adding a new access level took 2.5 ms and changed no old data.** That is 13.7 times faster than locking a 10-level record again.
