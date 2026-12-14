@@ -1,7 +1,7 @@
 # My Projects
 
 A collection of my personal and academic projects, spanning systems programming,
-machine learning and image processing.
+machine learning, image processing and security.
 
 | Project | Description | Tech |
 |---|---|---|
@@ -11,6 +11,7 @@ machine learning and image processing.
 | [Monolingual Transformer LMs](MONOLINGUAL_TRANSFORMER_LM_HINDI_NEPALI/) | Two independent decoder-only Transformer language models built from scratch, for Hindi and Nepali | Python, PyTorch, SentencePiece |
 | [Haze Removal via Dark Channel Prior](DIP_HAZE_REMOVAL_DARK_CHANNEL_PRIOR/) | Classical single-image dehazing with three transmission-refinement methods, plus a temporally regularised video extension | Python, NumPy, SciPy, OpenCV |
 | [Parallel LLM Inference Pipeline](PARALLEL_LLM_INFERENCE_PIPELINE/) | GPT-2 split across two worker processes over gRPC, with concurrency, backpressure and crash recovery by replay (distributed systems) | Python, PyTorch, gRPC |
+| [Secure Mutual Authentication & Key Agreement for IoT](SECURE_MUTUAL_AUTHENTICATION_AND_KEY_AGREEMENT_PROTOCOL_FOR_IOT/) | Breaks a published IoT/WSN key-distribution scheme with 6 attacks, then builds an ECC-based mutual authentication and key agreement protocol that blocks all of them, verified with BAN logic and a Dolev-Yao checker | Python, cryptography (P-256 ECDH, HKDF, AES-GCM), AVISPA/HLPSL |
 
 ---
 
@@ -124,6 +125,33 @@ for the phase-by-phase implementation plan.
 
 ---
 
+## Secure Mutual Authentication & Key Agreement for IoT
+
+A security-protocol project based on Harbi et al., "Enhanced authentication and key
+management scheme for securing data transmission in the internet of things" (Ad Hoc
+Networks, 2019). It rebuilds the older ICMDS scheme for cluster-based sensor networks,
+breaks it, builds a MAKA-style ECC protocol that fixes it, and proves and measures the fix.
+
+**Highlights**
+- 6 attacks (replay, impersonation, DoS, man-in-the-middle, fake cluster head, decrypting past traffic) **succeed on the old scheme and are all blocked** on the new one
+- Five-phase protocol: initialization, key generation, registration, mutual authentication, and ECDH session-key agreement with forward secrecy
+- BAN logic proof (8/8 goals) and a Dolev-Yao symbolic checker; AVISPA (HLPSL) models included
+- 78 tests, including tampering with every message field, expired and future timestamps, revocation and key update
+- Sensor-side login cost under 1 ms; a forged request costs the base station about 11% of a genuine one, with nothing stored
+- Runs as separate processes over TCP (base station, cluster head, sensor, attacker)
+
+```bash
+cd SECURE_MUTUAL_AUTHENTICATION_AND_KEY_AGREEMENT_PROTOCOL_FOR_IOT
+make setup
+make all        # tests, attacks, formal check, benchmarks, network demo
+```
+
+Documentation: a simple-language [`README`](SECURE_MUTUAL_AUTHENTICATION_AND_KEY_AGREEMENT_PROTOCOL_FOR_IOT/README.md),
+a from-zero [`BEGINNER_GUIDE`](SECURE_MUTUAL_AUTHENTICATION_AND_KEY_AGREEMENT_PROTOCOL_FOR_IOT/docs/BEGINNER_GUIDE.md)
+explaining every term and edge case, and a results [`REPORT`](SECURE_MUTUAL_AUTHENTICATION_AND_KEY_AGREEMENT_PROTOCOL_FOR_IOT/REPORT.md).
+
+---
+
 ## Repository layout
 
 ```
@@ -134,5 +162,6 @@ MY_PROJECTS
 ├── MONOLINGUAL_TRANSFORMER_LM_HINDI_NEPALI/
 ├── DIP_HAZE_REMOVAL_DARK_CHANNEL_PRIOR/
 ├── PARALLEL_LLM_INFERENCE_PIPELINE/
+├── SECURE_MUTUAL_AUTHENTICATION_AND_KEY_AGREEMENT_PROTOCOL_FOR_IOT/
 └── README.md
 ```
