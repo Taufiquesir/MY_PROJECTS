@@ -1,0 +1,128 @@
+[
+  {
+    "attack": "Replay of a recorded login (O1)",
+    "scheme": "old",
+    "outcome": "SUCCESS",
+    "details": [
+      "eavesdropped one genuine join of SN-1 (O1)",
+      "one hour later, attacker replays O1 to CH-1: ACCEPTED",
+      "BS generated and distributed a new key for the replay (key generations 1 -> 2)"
+    ]
+  },
+  {
+    "attack": "Replay of a recorded login (O1)",
+    "scheme": "enhanced",
+    "outcome": "BLOCKED",
+    "details": [
+      "eavesdropped one genuine handshake of SN-1 (M1..M5)",
+      "replay M1 to CH within the window: rejected (replayed-m1)",
+      "replay M2 directly to BS within the window: rejected (replayed-m1)",
+      "replay M1 one minute later: rejected (stale-timestamp)",
+      "replay M2 one minute later: rejected (stale-timestamp)",
+      "replay old M4 to SN (timestamps refreshed): rejected (bad-auth-sn)"
+    ]
+  },
+  {
+    "attack": "Impersonation (forge SN / CH messages)",
+    "scheme": "old",
+    "outcome": "SUCCESS",
+    "details": [
+      "eavesdropped SN-1 joining CH-1; forged an O2 'SN-1 joins CH-2' sent from the attacker's radio",
+      "BS processes forged O2 (claims to be CH-2, on behalf of SN-1): ACCEPTED",
+      "BS now believes SN-1 belongs to CH-2: records [('SN-1', 'CH-1'), ('SN-1', 'CH-2')]"
+    ]
+  },
+  {
+    "attack": "Impersonation (forge SN / CH messages)",
+    "scheme": "enhanced",
+    "outcome": "BLOCKED",
+    "details": [
+      "forged M1 as SN-1 (attacker's point, guessed MAC): rejected (bad-mac1)",
+      "genuine fresh M1 of SN-1 relayed through CH-2: rejected (bad-mac1)",
+      "forged M2 as CH-1 (guessed MAC): rejected (bad-mac2)",
+      "attacker poses as CH-1 and answers SN-1 with a forged M4: rejected (bad-auth-sn)"
+    ]
+  },
+  {
+    "attack": "DoS (flood BS with replayed/forged joins)",
+    "scheme": "old",
+    "outcome": "SUCCESS",
+    "details": [
+      "replayed one recorded O2 1000x: BS did 63 key generations (6.1 us/request)",
+      "genuine new node SN-NEW tries to join: rejected (bs-key-pool-exhausted)",
+      "legitimate node locked out: key pool exhausted by attacker traffic"
+    ]
+  },
+  {
+    "attack": "DoS (flood BS with replayed/forged joins)",
+    "scheme": "enhanced",
+    "outcome": "BLOCKED",
+    "details": [
+      "1000 replayed + forged M2: 1000 rejected (19.8 us/request), ECC operations caused by the flood: 0, replay-cache entries: 2",
+      "genuine new node SN-NEW tries to join: ACCEPTED"
+    ]
+  },
+  {
+    "attack": "MITM (tamper data / swap keys)",
+    "scheme": "old",
+    "outcome": "SUCCESS",
+    "details": [
+      "SN sends \"temp=25\", attacker flips 2 ciphertext bytes: ACCEPTED",
+      "CH received b'temp=95' and has no way to notice"
+    ]
+  },
+  {
+    "attack": "MITM (tamper data / swap keys)",
+    "scheme": "enhanced",
+    "outcome": "BLOCKED",
+    "details": [
+      "flip ciphertext bits of a GCM data frame: rejected (tampered-frame)",
+      "replace R_SN in M1 with attacker's point: rejected (bad-mac1)",
+      "replace R_CH in M4 with attacker's point: rejected (bad-auth-sn)"
+    ]
+  },
+  {
+    "attack": "Fake cluster head (no mutual auth.)",
+    "scheme": "old",
+    "outcome": "SUCCESS",
+    "details": [
+      "SN-1 rebooted and re-joined; attacker blocks the real CH and answers with an old O4",
+      "SN-1 processes the attacker's (old) O4: ACCEPTED",
+      "SN-1 believes it joined CH-1 and rolled back to a stale key: True"
+    ]
+  },
+  {
+    "attack": "Fake cluster head (no mutual auth.)",
+    "scheme": "enhanced",
+    "outcome": "BLOCKED",
+    "details": [
+      "SN-1 starts a new handshake; attacker blocks the real CH and answers with the old M4",
+      "SN-1 processes the old M4 (inside the time window): rejected (bad-auth-sn)",
+      "same, with timestamps rewritten to 'now': rejected (bad-auth-sn)"
+    ]
+  },
+  {
+    "attack": "Past traffic after node capture (FS)",
+    "scheme": "old",
+    "outcome": "SUCCESS",
+    "details": [
+      "recorded the join (O4) and one encrypted reading",
+      "captured K_SN -> decrypted O4 -> K_SC -> recorded reading = b'secret reading 42'"
+    ]
+  },
+  {
+    "attack": "Past traffic after node capture (FS)",
+    "scheme": "enhanced",
+    "outcome": "BLOCKED",
+    "details": [
+      "recorded the full handshake and one encrypted reading",
+      "captured d_SN, RS_SN, d_CH, RS_CH and even the BS master key x_BS",
+      "d_SN x R_SN: wrong key",
+      "d_SN x R_CH: wrong key",
+      "d_CH x R_SN: wrong key",
+      "d_CH x R_CH: wrong key",
+      "x_BS x R_SN: wrong key",
+      "x_BS x R_CH: wrong key"
+    ]
+  }
+]
